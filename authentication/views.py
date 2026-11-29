@@ -82,8 +82,14 @@ class AuthViewSet(viewsets.ViewSet):
 
         username = serializer.validated_data['username']
         password = serializer.validated_data['password']
+        remember_me = serializer.validated_data.get('remember_me', True)
 
-        result = self.auth_service.login(username=username, password=password, request=request)
+        result = self.auth_service.login(
+            username=username,
+            password=password,
+            request=request,
+            remember_me=remember_me,
+        )
 
         if result is None:
             client_ip = request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip() or request.META.get('REMOTE_ADDR', '')

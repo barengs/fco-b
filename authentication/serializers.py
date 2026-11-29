@@ -163,6 +163,7 @@ class AuthTokenSerializer(serializers.Serializer):
         trim_whitespace=False,
         error_messages={'required': 'Kata sandi wajib diisi.', 'blank': 'Kata sandi tidak boleh kosong.'}
     )
+    remember_me = serializers.BooleanField(required=False, default=True)
 
     def validate(self, attrs):
         # Override to prevent automatic authentication validation

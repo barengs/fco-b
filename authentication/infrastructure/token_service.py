@@ -17,13 +17,15 @@ class TokenService:
     Handles token generation, revocation, and lifecycle management.
     """
 
-    def generate_token(self, user, expires_at=None) -> object:
+    def generate_token(self, user, expires_at=None, remember_me: bool = True) -> object:
         """
         Generate a refresh token for a user.
+        When remember_me is True, token expires in 30 days; otherwise 1 day.
         """
         from ..models import RefreshToken
         if expires_at is None:
-            expires_at = timezone.now() + timedelta(days=7)
+            days = 30 if remember_me else 1
+            expires_at = timezone.now() + timedelta(days=days)
         return RefreshToken.generate_token(user, expires_at)
 
     @classmethod

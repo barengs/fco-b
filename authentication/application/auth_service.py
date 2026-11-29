@@ -24,11 +24,11 @@ class AuthApplicationService:
         self.User = get_user_model()
         self.token_service = TokenService()
 
-    def _create_login_response(self, user) -> Dict[str, Any]:
+    def _create_login_response(self, user, remember_me: bool = True) -> Dict[str, Any]:
         """Build standard authenticated payload with tokens, roles, and profile."""
         from rest_framework.authtoken.models import Token
         token, _ = Token.objects.get_or_create(user=user)
-        refresh_token = self.token_service.generate_token(user)
+        refresh_token = self.token_service.generate_token(user, remember_me=remember_me)
 
         user_roles = []
         if hasattr(user, 'userrole_set'):
@@ -98,6 +98,8 @@ class AuthApplicationService:
         return {
             'token': token.key,
             'refresh_token': refresh_token.token,
+            'refresh_expires_at': refresh_token.expires_at.isoformat(),
+            'remember_me': remember_me,
             'user_id': user.pk,
             'username': user.username,
             'user_as': user_as,
@@ -106,7 +108,13 @@ class AuthApplicationService:
             'menus': permitted_menus,
         }
 
-    def login(self, username: str, password: str, request=None) -> Optional[Dict[str, Any]]:
+    def login(
+        self,
+        username: str,
+        password: str,
+        request=None,
+        remember_me: bool = True,
+    ) -> Optional[Dict[str, Any]]:
         """
         Authenticate user and return login result with token and profile.
         Includes cache-backed failed-attempt lockout per username.
@@ -126,7 +134,7 @@ class AuthApplicationService:
 
         if clean_key:
             cache.delete(fail_cache_key)
-        return self._create_login_response(user)
+        return self._create_login_response(user, remember_me=remember_me)
 
     def refresh_token(self, refresh_token_key: str) -> Dict[str, Any]:
         """
