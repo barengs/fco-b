@@ -59,8 +59,10 @@ from ...serializers import AIRecommendationResponseSerializer
 def check_ship_registration(request):
     """
     Endpoint untuk memeriksa apakah nomor registrasi kapal terdaftar
+    beserta nama kapal serta status kepemilikan (owner) dan nahkoda (captain).
     """
-    registration_number = request.GET.get('registration_number')
+    registration_number = (request.GET.get('registration_number') or '').strip()
+    register_role = (request.GET.get('role') or 'owner').strip().lower()
 
     if not registration_number:
         return Response({
@@ -68,23 +70,130 @@ def check_ship_registration(request):
             'message': 'Masukkan nomor registrasi kapal.'
         }, status=400)
 
-    try:
-        ship = Ship._default_manager.select_related('owner', 'captain').get(registration_number=registration_number)
-        return Response({
-            'exists': True,
-            'ship': {
-                'id': ship.id,
-                'name': ship.name,
-                'registration_number': ship.registration_number,
-                'owner': str(ship.owner),
-                'captain': str(ship.captain) if ship.captain else None,
-            }
-        })
-    except ObjectDoesNotExist:
+    ship = (
+        Ship._default_manager.select_related('owner', 'owner__user', 'captain', 'captain__user')
+        .filter(registration_number__iexact=registration_number)
+        .first()
+    )
+    if not ship:
         return Response({
             'exists': False,
-            'message': 'Nomor registrasi kapal tidak ditemukan.'
-        }, status=404)
+            'status': 'available',
+            'message': 'Nomor registrasi belum terdaftar di sistem dan tersedia untuk didaftarkan.'
+        })
+
+    has_owner = ship.owner is not None
+    has_captain = ship.captain is not None
+    owner_has_account = bool(ship.owner and getattr(ship.owner, 'user', None) is not None)
+    captain_has_account = bool(ship.captain and ship.captain.user is not None)
+
+    if register_role == 'captain':
+        if captain_has_account:
+            status_code_label = 'taken'
+            message = 'Akun resmi nahkoda untuk kapal ini sudah aktif. Silakan masuk atau gunakan nomor registrasi milik Anda sendiri.'
+        elif has_captain:
+            status_code_label = 'unassigned'
+            message = f'Kapal "{ship.name}" ditemukan (nahkoda terdaftar: {ship.captain.full_name}, akun login belum aktif).'
+        else:
+            status_code_label = 'unassigned'
+            message = f'Kapal "{ship.name}" ditemukan dan belum memiliki nahkoda.'
+    else:
+        if owner_has_account:
+            status_code_label = 'taken'
+            message = 'Akun resmi pemilik kapal untuk nomor registrasi ini sudah aktif. Silakan masuk atau gunakan nomor registrasi milik Anda sendiri.'
+        elif has_owner:
+            status_code_label = 'unassigned'
+            message = f'Kapal "{ship.name}" ditemukan (pemilik resmi: {ship.owner.full_name}, akun login belum aktif).'
+        else:
+            status_code_label = 'unassigned'
+            message = f'Kapal "{ship.name}" ditemukan dan belum memiliki pemilik kapal.'
+
+    return Response({
+        'exists': True,
+        'status': status_code_label,
+        'message': message,
+        'ship': {
+            'id': ship.id,
+            'name': ship.name,
+            'registration_number': ship.registration_number,
+            'home_port': ship.home_port,
+            'owner': str(ship.owner) if ship.owner else None,
+            'captain': str(ship.captain) if ship.captain else None,
+            'has_owner': has_owner,
+            'has_captain': has_captain,
+            'owner_has_account': owner_has_account,
+            'captain_has_account': captain_has_account,
+        }
+    })
+
+
+@extend_schema(
+    tags=['Ships'],
+    summary='Cek status aktivasi akun nahkoda berdasarkan nomor lisensi',
+    parameters=[
+        OpenApiParameter(
+            name='license_number',
+            type=str,
+            location=OpenApiParameter.QUERY,
+            required=True,
+            description='Nomor lisensi pelaut / buku pelaut nahkoda',
+        )
+    ],
+    responses={200: dict, 400: dict},
+)
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def check_captain_license(request):
+    """
+    Endpoint untuk memeriksa apakah profil nahkoda sudah terdaftar di sistem
+    dan apakah akun login resminya sudah aktif.
+    """
+    from owners.models import Captain
+
+    license_number = (request.GET.get('license_number') or '').strip()
+    if not license_number:
+        return Response({
+            'exists': False,
+            'message': 'Masukkan nomor lisensi atau buku pelaut.'
+        }, status=400)
+
+    captain = (
+        Captain.objects.select_related('user', 'owner')
+        .filter(license_number__iexact=license_number)
+        .first()
+    )
+    if not captain:
+        return Response({
+            'exists': False,
+            'status': 'available',
+            'message': 'Nomor lisensi belum terdaftar di sistem dan akan dibuatkan profil baru.'
+        })
+
+    if captain.user is not None:
+        return Response({
+            'exists': True,
+            'status': 'taken',
+            'message': 'Akun resmi nahkoda untuk nomor lisensi ini sudah aktif. Silakan masuk atau gunakan nomor lisensi milik Anda sendiri.',
+            'captain': {
+                'id': captain.id,
+                'full_name': captain.full_name,
+                'license_number': captain.license_number,
+                'has_account': True,
+            }
+        })
+
+    return Response({
+        'exists': True,
+        'status': 'unassigned',
+        'message': f'Profil nahkoda "{captain.full_name}" ditemukan dan akun login belum aktif. Lanjutkan untuk mengaktifkan akun resmi.',
+        'captain': {
+            'id': captain.id,
+            'full_name': captain.full_name,
+            'license_number': captain.license_number,
+            'years_of_experience': captain.years_of_experience,
+            'has_account': False,
+        }
+    })
 
 
 @extend_schema(

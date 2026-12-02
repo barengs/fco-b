@@ -25,6 +25,8 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
     address = serializers.CharField(required=False, allow_blank=True)
     phone = serializers.CharField(max_length=20, required=False, allow_blank=True, error_messages={'max_length': 'Nomor telepon maksimal 20 karakter.'})
     ship_code = serializers.CharField(max_length=100, required=False, allow_blank=True, write_only=True, error_messages={'max_length': 'Kode kapal maksimal 100 karakter.'})
+    license_number = serializers.CharField(max_length=50, required=False, allow_blank=True, write_only=True, error_messages={'max_length': 'Nomor lisensi maksimal 50 karakter.'})
+    years_of_experience = serializers.IntegerField(required=False, min_value=0, default=0, write_only=True)
     owner_type = serializers.ChoiceField(
         choices=[('individual', 'Individual'), ('company', 'Company')],
         required=False,
@@ -38,7 +40,8 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ('username', 'email', 'password', 'password_confirm', 'role',
-                  'full_name', 'contact_info', 'address', 'phone', 'ship_code', 'owner_type')
+                  'full_name', 'contact_info', 'address', 'phone', 'ship_code',
+                  'license_number', 'years_of_experience', 'owner_type')
     
     def validate(self, attrs):
         if attrs['password'] != attrs['password_confirm']:

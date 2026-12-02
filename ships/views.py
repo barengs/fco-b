@@ -7,6 +7,7 @@ from .presentation.permissions import IsShipOwnerOrAdmin
 from .presentation.views import (
     ShipViewSet,
     check_ship_registration,
+    check_captain_license,
     ai_ship_recommendations,
 )
 

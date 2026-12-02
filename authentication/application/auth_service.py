@@ -377,9 +377,40 @@ class AuthApplicationService:
             return self._build_default_profile(user)
 
     def _create_user_profile(self, user, role: str, full_name: str, **kwargs):
-        """Create user profile based on role."""
+        """Link to an existing pre-registered profile or create a new one."""
         if role == 'owner':
             from owners.models import Owner
+            from ships.models import Ship
+
+            ship_code = (kwargs.get('ship_code') or '').strip()
+            matched_ship = None
+            if ship_code:
+                matched_ship = (
+                    Ship.objects.select_related('owner', 'owner__user')
+                    .filter(registration_number__iexact=ship_code)
+                    .first()
+                )
+
+            if matched_ship and matched_ship.owner:
+                existing_owner = matched_ship.owner
+                if getattr(existing_owner, 'user', None) is not None:
+                    raise ValueError('Akun resmi pemilik kapal untuk nomor registrasi ini sudah aktif.')
+                updated_fields = []
+                if not existing_owner.email and (kwargs.get('email') or user.email):
+                    existing_owner.email = kwargs.get('email') or user.email
+                    updated_fields.append('email')
+                if not existing_owner.phone and kwargs.get('phone'):
+                    existing_owner.phone = kwargs.get('phone')
+                    updated_fields.append('phone')
+                if not existing_owner.address and kwargs.get('address'):
+                    existing_owner.address = kwargs.get('address')
+                    updated_fields.append('address')
+                if updated_fields:
+                    existing_owner.save(update_fields=updated_fields)
+                user.owner = existing_owner
+                user.save(update_fields=['owner'])
+                return existing_owner
+
             owner = Owner.objects.create(
                 full_name=full_name or user.username,
                 owner_type=kwargs.get('owner_type', 'individual'),
@@ -390,17 +421,44 @@ class AuthApplicationService:
             )
             user.owner = owner
             user.save(update_fields=['owner'])
+            if matched_ship and matched_ship.owner is None:
+                matched_ship.owner = owner
+                matched_ship.save(update_fields=['owner'])
             return owner
         elif role == 'captain':
             from owners.models import Captain, Owner
             from ships.models import Ship
             import uuid
 
-            ship_code = kwargs.get('ship_code')
+            license_number = (kwargs.get('license_number') or '').strip()
+            if license_number:
+                existing_captain = (
+                    Captain.objects.select_related('user')
+                    .filter(license_number__iexact=license_number)
+                    .first()
+                )
+                if existing_captain:
+                    if existing_captain.user is not None:
+                        raise ValueError('Akun resmi nahkoda untuk nomor lisensi ini sudah aktif.')
+                    existing_captain.user = user
+                    updated_fields = ['user']
+                    if not existing_captain.email and (kwargs.get('email') or user.email):
+                        existing_captain.email = kwargs.get('email') or user.email
+                        updated_fields.append('email')
+                    if not existing_captain.phone and kwargs.get('phone'):
+                        existing_captain.phone = kwargs.get('phone')
+                        updated_fields.append('phone')
+                    if not existing_captain.address and kwargs.get('address'):
+                        existing_captain.address = kwargs.get('address')
+                        updated_fields.append('address')
+                    existing_captain.save(update_fields=updated_fields)
+                    return existing_captain
+
+            ship_code = (kwargs.get('ship_code') or '').strip()
             owner = None
             if ship_code:
                 try:
-                    ship = Ship.objects.filter(registration_number=ship_code).first()
+                    ship = Ship.objects.filter(registration_number__iexact=ship_code).first()
                     if ship and ship.owner:
                         owner = ship.owner
                 except Exception:
@@ -415,13 +473,13 @@ class AuthApplicationService:
                     email=user.email or '',
                 )
 
-            license_number = kwargs.get('license_number') or f"LIC-{uuid.uuid4().hex[:8].upper()}"
+            final_license = license_number or f"LIC-{uuid.uuid4().hex[:8].upper()}"
 
             captain = Captain.objects.create(
                 user=user,
                 owner=owner,
                 full_name=full_name or user.username,
-                license_number=license_number,
+                license_number=final_license,
                 contact_info=kwargs.get('contact_info', ''),
                 email=kwargs.get('email', '') or user.email,
                 phone=kwargs.get('phone', ''),
