@@ -3,11 +3,62 @@ Authentication Application Service (Application Layer)
 Orchestrates authentication logic: login, registration, logout, token management.
 """
 
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Tuple
 import secrets
+from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
+from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
+
+
+def send_account_status_email(
+    recipient_email: str,
+    username: str,
+    is_active: bool,
+    reason: str = '',
+    is_new_pending: bool = False,
+) -> bool:
+    """Send account activation/deactivation notification email."""
+    if not recipient_email:
+        return False
+
+    if is_active:
+        subject = '[FishPro] Akun Anda Telah Diaktifkan'
+        body = (
+            f'Halo {username},\n\n'
+            'Akun FishPro Anda telah diverifikasi dan diaktifkan oleh administrator pelabuhan.\n'
+            'Anda sekarang dapat masuk menggunakan username dan kata sandi Anda.\n'
+        )
+    elif is_new_pending:
+        subject = '[FishPro] Pendaftaran Diterima - Akun Menunggu Verifikasi'
+        body = (
+            f'Halo {username},\n\n'
+            'Pendaftaran akun FishPro Anda telah diterima dan saat ini berstatus dinonaktifkan sementara '
+            'menunggu verifikasi admin/staf pelabuhan.\n'
+            'Kami akan mengirimkan email pemberitahuan setelah akun Anda diverifikasi.\n'
+        )
+    else:
+        subject = '[FishPro] Akun Anda Telah Dinonaktifkan'
+        reason_line = f'\nAlasan: {reason}\n' if reason else '\n'
+        body = (
+            f'Halo {username},\n\n'
+            'Akun FishPro Anda saat ini telah dinonaktifkan oleh administrator pelabuhan.'
+            f'{reason_line}\n'
+            'Silakan hubungi staf atau administrator pelabuhan jika memerlukan informasi lebih lanjut.\n'
+        )
+
+    try:
+        send_mail(
+            subject=subject,
+            message=body,
+            from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'FishPro <noreply@fishpro.id>'),
+            recipient_list=[recipient_email],
+            fail_silently=True,
+        )
+        return True
+    except Exception:
+        return False
 
 from ..domain.user_role import UserRole
 from ..domain.user_profile import UserProfile
@@ -128,6 +179,12 @@ class AuthApplicationService:
 
         user = authenticate(request=request, username=username, password=password)
         if not user:
+            candidate = self.find_user_by_identifier(username)
+            if candidate and not candidate.is_active and candidate.check_password(password):
+                return {
+                    'inactive_account': True,
+                    'error': 'Akun Anda saat ini dinonaktifkan atau sedang menunggu verifikasi admin. Silakan periksa email Anda.',
+                }
             if clean_key:
                 cache.set(fail_cache_key, cache.get(fail_cache_key, 0) + 1, timeout=900)
             return None
@@ -187,8 +244,36 @@ class AuthApplicationService:
                 user.is_active = True
                 user.save()
 
-                # Create profile based on role
-                profile = self._create_user_profile(user, role, full_name, **profile_kwargs)
+                # Create/link profile based on role
+                profile, pending_verification = self._create_user_profile(
+                    user, role, full_name, **profile_kwargs
+                )
+
+                if pending_verification:
+                    user.is_active = False
+                    user.save(update_fields=['is_active'])
+                    transaction.on_commit(
+                        lambda: send_account_status_email(
+                            user.email,
+                            user.username,
+                            is_active=False,
+                            is_new_pending=True,
+                        )
+                    )
+                    return {
+                        'pending_verification': True,
+                        'is_active': False,
+                        'message': (
+                            'Pendaftaran berhasil dikirim. Akun Anda saat ini dinonaktifkan sementara '
+                            'menunggu verifikasi admin/staf pelabuhan; notifikasi telah dikirim ke email Anda.'
+                        ),
+                        'user_id': user.pk,
+                        'username': user.username,
+                        'role': user.role,
+                        'user_as': user.role,
+                        'roles': [user.role],
+                        'profile': self._build_profile_response(user, role, profile),
+                    }
 
                 # Create token
                 from rest_framework.authtoken.models import Token
@@ -196,6 +281,8 @@ class AuthApplicationService:
                 refresh_token = self.token_service.generate_token(user)
 
                 return {
+                    'pending_verification': False,
+                    'is_active': True,
                     'token': token.key,
                     'refresh_token': refresh_token.token,
                     'user_id': user.pk,
@@ -376,8 +463,10 @@ class AuthApplicationService:
         else:
             return self._build_default_profile(user)
 
-    def _create_user_profile(self, user, role: str, full_name: str, **kwargs):
-        """Link to an existing pre-registered profile or create a new one."""
+    def _create_user_profile(self, user, role: str, full_name: str, **kwargs) -> Tuple[Any, bool]:
+        """Link to an existing pre-registered profile or create a new one.
+        Returns (profile, pending_verification).
+        """
         if role == 'owner':
             from owners.models import Owner
             from ships.models import Ship
@@ -409,7 +498,7 @@ class AuthApplicationService:
                     existing_owner.save(update_fields=updated_fields)
                 user.owner = existing_owner
                 user.save(update_fields=['owner'])
-                return existing_owner
+                return existing_owner, True
 
             owner = Owner.objects.create(
                 full_name=full_name or user.username,
@@ -424,7 +513,8 @@ class AuthApplicationService:
             if matched_ship and matched_ship.owner is None:
                 matched_ship.owner = owner
                 matched_ship.save(update_fields=['owner'])
-            return owner
+                return owner, True
+            return owner, False
         elif role == 'captain':
             from owners.models import Captain, Owner
             from ships.models import Ship
@@ -452,7 +542,7 @@ class AuthApplicationService:
                         existing_captain.address = kwargs.get('address')
                         updated_fields.append('address')
                     existing_captain.save(update_fields=updated_fields)
-                    return existing_captain
+                    return existing_captain, True
 
             ship_code = (kwargs.get('ship_code') or '').strip()
             owner = None
@@ -486,8 +576,8 @@ class AuthApplicationService:
                 address=kwargs.get('address', ''),
                 years_of_experience=kwargs.get('years_of_experience', 0),
             )
-            return captain
-        return None
+            return captain, False
+        return None, False
 
     def _build_profile_response(self, user, role: str, profile) -> dict:
         """Build profile response dict based on role."""

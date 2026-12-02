@@ -8,8 +8,9 @@ from django.apps import apps
 from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import Sum, Count, Avg
 from rest_framework import status
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 
@@ -56,6 +57,7 @@ from ...serializers import AIRecommendationResponseSerializer
 )
 @api_view(['GET'])
 @permission_classes([AllowAny])
+@throttle_classes([ScopedRateThrottle])
 def check_ship_registration(request):
     """
     Endpoint untuk memeriksa apakah nomor registrasi kapal terdaftar
@@ -93,20 +95,20 @@ def check_ship_registration(request):
             message = 'Akun resmi nahkoda untuk kapal ini sudah aktif. Silakan masuk atau gunakan nomor registrasi milik Anda sendiri.'
         elif has_captain:
             status_code_label = 'unassigned'
-            message = f'Kapal "{ship.name}" ditemukan (nahkoda terdaftar: {ship.captain.full_name}, akun login belum aktif).'
+            message = f'Kapal "{ship.name}" ditemukan. Pendaftaran akun akan berstatus menunggu verifikasi admin/staf pelabuhan.'
         else:
             status_code_label = 'unassigned'
-            message = f'Kapal "{ship.name}" ditemukan dan belum memiliki nahkoda.'
+            message = f'Kapal "{ship.name}" ditemukan dan belum memiliki nahkoda. Pendaftaran akan diverifikasi admin/staf pelabuhan.'
     else:
         if owner_has_account:
             status_code_label = 'taken'
             message = 'Akun resmi pemilik kapal untuk nomor registrasi ini sudah aktif. Silakan masuk atau gunakan nomor registrasi milik Anda sendiri.'
         elif has_owner:
             status_code_label = 'unassigned'
-            message = f'Kapal "{ship.name}" ditemukan (pemilik resmi: {ship.owner.full_name}, akun login belum aktif).'
+            message = f'Kapal "{ship.name}" ditemukan. Pendaftaran akun akan berstatus menunggu verifikasi admin/staf pelabuhan.'
         else:
             status_code_label = 'unassigned'
-            message = f'Kapal "{ship.name}" ditemukan dan belum memiliki pemilik kapal.'
+            message = f'Kapal "{ship.name}" ditemukan dan belum memiliki pemilik kapal. Pendaftaran akan diverifikasi admin/staf pelabuhan.'
 
     return Response({
         'exists': True,
@@ -117,14 +119,15 @@ def check_ship_registration(request):
             'name': ship.name,
             'registration_number': ship.registration_number,
             'home_port': ship.home_port,
-            'owner': str(ship.owner) if ship.owner else None,
-            'captain': str(ship.captain) if ship.captain else None,
             'has_owner': has_owner,
             'has_captain': has_captain,
             'owner_has_account': owner_has_account,
             'captain_has_account': captain_has_account,
         }
     })
+
+
+check_ship_registration.throttle_scope = 'ship_check'
 
 
 @extend_schema(
@@ -143,6 +146,7 @@ def check_ship_registration(request):
 )
 @api_view(['GET'])
 @permission_classes([AllowAny])
+@throttle_classes([ScopedRateThrottle])
 def check_captain_license(request):
     """
     Endpoint untuk memeriksa apakah profil nahkoda sudah terdaftar di sistem
@@ -185,15 +189,17 @@ def check_captain_license(request):
     return Response({
         'exists': True,
         'status': 'unassigned',
-        'message': f'Profil nahkoda "{captain.full_name}" ditemukan dan akun login belum aktif. Lanjutkan untuk mengaktifkan akun resmi.',
+        'message': 'Nomor lisensi terdaftar di sistem. Pendaftaran akun akan berstatus menunggu verifikasi admin/staf pelabuhan.',
         'captain': {
             'id': captain.id,
-            'full_name': captain.full_name,
             'license_number': captain.license_number,
             'years_of_experience': captain.years_of_experience,
             'has_account': False,
         }
     })
+
+
+check_captain_license.throttle_scope = 'ship_check'
 
 
 @extend_schema(

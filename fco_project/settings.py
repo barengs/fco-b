@@ -231,6 +231,7 @@ REST_FRAMEWORK = {
         'user': '300/minute',
         'auth_login': '5/minute',
         'auth_otp': '5/minute',
+        'ship_check': '15/minute',
     },
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 20,
@@ -356,6 +357,20 @@ TEMPLATES = [
 
 # Localization settings
 USE_L10N = True
+
+# Email settings (uses SMTP when EMAIL_HOST is configured, falls back to console in dev)
+EMAIL_HOST = os.environ.get('EMAIL_HOST', '')
+EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
+EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'True').lower() in ('true', '1')
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'FishPro <noreply@fishpro.id>')
+EMAIL_BACKEND = os.environ.get(
+    'EMAIL_BACKEND',
+    'django.core.mail.backends.smtp.EmailBackend'
+    if EMAIL_HOST
+    else 'django.core.mail.backends.console.EmailBackend',
+)
 
 # Production HTTPS, HSTS & Cookie Security
 if not DEBUG:

@@ -537,3 +537,82 @@ class AdminUserViewSet(viewsets.ReadOnlyModelViewSet):
                 {'error': 'Gagal mendaftarkan regulator, silakan coba lagi beberapa saat lagi.'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+    @action(detail=False, methods=['get'], url_path='pending-accounts', permission_classes=[IsAdminRole])
+    def pending_accounts(self, request):
+        """List owner/captain accounts awaiting verification or managed activation."""
+        include_all = str(request.query_params.get('all', 'true')).lower() in ('true', '1')
+        qs = CustomUser.objects.filter(role__in=['owner', 'captain']).select_related('owner', 'captain').order_by('is_active', '-date_joined')
+        if not include_all:
+            qs = qs.filter(is_active=False)
+
+        results = []
+        for u in qs:
+            full_name = u.username
+            detail = ''
+            if u.role == 'owner' and getattr(u, 'owner', None):
+                full_name = u.owner.full_name or u.username
+                detail = u.owner.phone or u.owner.email or ''
+            elif u.role == 'captain' and getattr(u, 'captain', None):
+                full_name = u.captain.full_name or u.username
+                detail = f"Lisensi: {u.captain.license_number}"
+
+            results.append({
+                'id': u.id,
+                'username': u.username,
+                'email': u.email,
+                'role': u.role,
+                'full_name': full_name,
+                'detail': detail,
+                'is_active': u.is_active,
+                'date_joined': u.date_joined.isoformat() if u.date_joined else None,
+            })
+
+        return Response({'results': results}, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=['post'], url_path='set-active', permission_classes=[IsAdminRole])
+    def set_active(self, request, pk=None):
+        """Activate or deactivate a user account and send an email notification."""
+        from authentication.application.auth_service import send_account_status_email
+        from authentication.infrastructure.token_service import TokenService
+        from rest_framework.authtoken.models import Token
+
+        target_user = CustomUser.objects.filter(pk=pk).first()
+        if not target_user:
+            return Response({'error': 'Pengguna tidak ditemukan.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if target_user.pk == request.user.pk:
+            return Response({'error': 'Tidak dapat menonaktifkan akun Anda sendiri.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if target_user.role == 'superadmin' and not IsSuperAdminRole().has_permission(request, self):
+            return Response({'error': 'Hanya Super Administrator yang dapat mengubah status akun superadmin.'}, status=status.HTTP_403_FORBIDDEN)
+
+        raw_active = request.data.get('is_active')
+        if raw_active is None:
+            return Response({'error': 'Field is_active wajib diisi.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        next_active = bool(raw_active) if isinstance(raw_active, bool) else str(raw_active).lower() in ('true', '1')
+        reason = (request.data.get('reason') or '').strip()
+
+        target_user.is_active = next_active
+        target_user.save(update_fields=['is_active'])
+
+        if not next_active:
+            Token.objects.filter(user=target_user).delete()
+            TokenService.revoke_all_user_tokens(target_user)
+
+        email_sent = send_account_status_email(
+            recipient_email=target_user.email,
+            username=target_user.username,
+            is_active=next_active,
+            reason=reason,
+        )
+
+        status_label = 'diaktifkan' if next_active else 'dinonaktifkan'
+        return Response({
+            'message': f'Akun {target_user.username} berhasil {status_label}.',
+            'user_id': target_user.id,
+            'username': target_user.username,
+            'is_active': target_user.is_active,
+            'email_sent': email_sent,
+        }, status=status.HTTP_200_OK)

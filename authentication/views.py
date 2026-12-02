@@ -96,6 +96,9 @@ class AuthViewSet(viewsets.ViewSet):
             security_logger.warning("login_failed username=%s ip=%s", username, client_ip)
             return Response({'error': 'Username atau kata sandi belum sesuai, silakan coba lagi.'}, status=status.HTTP_400_BAD_REQUEST)
 
+        if result.get('inactive_account'):
+            return Response({'error': result['error']}, status=status.HTTP_403_FORBIDDEN)
+
         return Response(result, status=status.HTTP_200_OK)
 
     @extend_schema(
