@@ -80,8 +80,8 @@ def check_ship_registration(request):
     if not ship:
         return Response({
             'exists': False,
-            'status': 'available',
-            'message': 'Nomor registrasi belum terdaftar di sistem dan tersedia untuk didaftarkan.'
+            'status': 'not_found',
+            'message': 'Nomor registrasi kapal tidak ditemukan di sistem. Data kapal harus didaftarkan terlebih dahulu oleh Super Admin atau Staf Pelabuhan.'
         })
 
     has_owner = ship.owner is not None
@@ -95,20 +95,20 @@ def check_ship_registration(request):
             message = 'Akun resmi nahkoda untuk kapal ini sudah aktif. Silakan masuk atau gunakan nomor registrasi milik Anda sendiri.'
         elif has_captain:
             status_code_label = 'unassigned'
-            message = f'Kapal "{ship.name}" ditemukan. Pendaftaran akun akan berstatus menunggu verifikasi admin/staf pelabuhan.'
+            message = f'Kapal "{ship.name}" ditemukan. Setelah mendaftar, akun nahkoda akan berstatus Diproses menunggu konfirmasi Super Admin.'
         else:
             status_code_label = 'unassigned'
-            message = f'Kapal "{ship.name}" ditemukan dan belum memiliki nahkoda. Pendaftaran akan diverifikasi admin/staf pelabuhan.'
+            message = f'Kapal "{ship.name}" ditemukan (belum memiliki nahkoda). Setelah mendaftar, akun akan berstatus Diproses menunggu konfirmasi Super Admin.'
     else:
         if owner_has_account:
             status_code_label = 'taken'
             message = 'Akun resmi pemilik kapal untuk nomor registrasi ini sudah aktif. Silakan masuk atau gunakan nomor registrasi milik Anda sendiri.'
         elif has_owner:
             status_code_label = 'unassigned'
-            message = f'Kapal "{ship.name}" ditemukan. Pendaftaran akun akan berstatus menunggu verifikasi admin/staf pelabuhan.'
+            message = f'Kapal "{ship.name}" ditemukan. Setelah mendaftar, akun pemilik kapal akan berstatus Diproses menunggu konfirmasi Super Admin.'
         else:
             status_code_label = 'unassigned'
-            message = f'Kapal "{ship.name}" ditemukan dan belum memiliki pemilik kapal. Pendaftaran akan diverifikasi admin/staf pelabuhan.'
+            message = f'Kapal "{ship.name}" ditemukan (belum memiliki pemilik kapal). Setelah mendaftar, akun akan berstatus Diproses menunggu konfirmasi Super Admin.'
 
     return Response({
         'exists': True,

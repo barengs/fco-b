@@ -136,14 +136,29 @@ class OwnerCaptainAccountLifecycleTests(TestCase):
         self.assertIsNotNone(notif)
         self.assertEqual(notif.action_url, "/admin/captains")
 
-        # SuperAdmin creates Captain directly with active login account
-        create_res = sa_client.post(
+        # SuperAdmin can optionally create Captain login account directly if desired (requires email)
+        sa_create_no_email = sa_client.post(
             "/api/owners/captains/",
             {
-                "full_name": "Nahkoda Langsung Aktif",
-                "license_number": "LIC-SA-02",
+                "full_name": "Nahkoda Tanpa Email",
+                "license_number": "LIC-NO-MAIL",
                 "owner": owner.id,
-                "email": "sa_cap@test.com",
+                "create_account": True,
+                "account_username": "cap_no_mail",
+                "account_password": "Password123!",
+                "account_status": "active",
+            },
+            format="json",
+        )
+        self.assertEqual(sa_create_no_email.status_code, status.HTTP_400_BAD_REQUEST)
+
+        sa_create_direct = sa_client.post(
+            "/api/owners/captains/",
+            {
+                "full_name": "Nahkoda Dibuat Admin",
+                "license_number": "LIC-SA-DIRECT",
+                "owner": owner.id,
+                "email": "sa_cap_direct@test.com",
                 "create_account": True,
                 "account_username": "cap_direct",
                 "account_password": "Password123!",
@@ -151,15 +166,49 @@ class OwnerCaptainAccountLifecycleTests(TestCase):
             },
             format="json",
         )
-        self.assertEqual(create_res.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(create_res.data["account_status"], "active")
-        self.assertEqual(create_res.data["username"], "cap_direct")
-        created_id = create_res.data["id"]
+        self.assertEqual(sa_create_direct.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(sa_create_direct.data["username"], "cap_direct")
+        self.assertEqual(sa_create_direct.data["account_status"], "active")
 
-        created_user = CustomUser.objects.get(username="cap_direct")
+        # Or Captain registers via /register linking a ship registration number -> Diproses
+        ship_for_cap = Ship.objects.create(
+            name="KM Cakalang 02",
+            registration_number="REG-CAP-02",
+            owner=owner,
+            gross_tonnage=30.0,
+        )
+        with self.captureOnCommitCallbacks(execute=True):
+            cap_reg_res = anon.post(
+                "/api/auth/register/",
+                {
+                    "username": "cap_ship_reg",
+                    "email": "cap_ship@test.com",
+                    "password": "Password123!",
+                    "password_confirm": "Password123!",
+                    "role": "captain",
+                    "full_name": "Nahkoda Taut Kapal",
+                    "license_number": "LIC-SA-02",
+                    "ship_code": ship_for_cap.registration_number,
+                },
+                format="json",
+            )
+        self.assertEqual(cap_reg_res.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(cap_reg_res.data["pending_verification"])
+        self.assertFalse(cap_reg_res.data["is_active"])
+
+        created_user = CustomUser.objects.get(username="cap_ship_reg")
+        created_id = created_user.captain.id
+
+        # SuperAdmin confirms Diproses -> Aktif, then can deactivate & revoke tokens
+        act_cap_res = sa_client.post(
+            f"/api/owners/captains/{created_id}/account-status/",
+            {"is_active": True},
+            format="json",
+        )
+        self.assertEqual(act_cap_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(act_cap_res.data["account_status"], "active")
         Token.objects.create(user=created_user)
 
-        # SuperAdmin deactivates -> status becomes Nonaktif and token is revoked
         deact_res = sa_client.post(
             f"/api/owners/captains/{created_id}/account-status/",
             {"is_active": False},
@@ -195,3 +244,97 @@ class OwnerCaptainAccountLifecycleTests(TestCase):
             format="json",
         )
         self.assertEqual(forbid_toggle.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_superadmin_can_confirm_and_sync_email_only_after_self_registration(self):
+        sa_client = APIClient()
+        sa_client.force_authenticate(user=self.superadmin)
+
+        created_res = sa_client.post(
+            "/api/owners/owners/",
+            {
+                "full_name": "Pemilik Profil Awal",
+                "owner_type": "individual",
+                "email": "awal@samudera.id",
+            },
+            format="json",
+        )
+        self.assertEqual(created_res.status_code, status.HTTP_201_CREATED)
+        owner_id = created_res.data["id"]
+        self.assertFalse(created_res.data["has_account"])
+        self.assertIsNone(created_res.data["username"])
+        self.assertEqual(created_res.data["account_status"], "inactive")
+
+        # Cannot activate before user self-registers
+        cannot_activate = sa_client.patch(
+            f"/api/owners/owners/{owner_id}/",
+            {"account_status": "active"},
+            format="json",
+        )
+        self.assertEqual(cannot_activate.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Pre-register ship by SuperAdmin; unregistered ship_code must be rejected
+        anon = APIClient()
+        check_missing = anon.get("/api/ships/check-ship/?registration_number=REG-TIDAK-ADA&role=owner")
+        self.assertEqual(check_missing.status_code, status.HTTP_200_OK)
+        self.assertFalse(check_missing.data["exists"])
+        self.assertEqual(check_missing.data["status"], "not_found")
+
+        reg_missing_ship = anon.post(
+            "/api/auth/register/",
+            {
+                "username": "user_kapal_palsu",
+                "email": "palsu@samudera.id",
+                "password": "Password123!",
+                "password_confirm": "Password123!",
+                "role": "owner",
+                "full_name": "Pemilik Kapal Palsu",
+                "ship_code": "REG-TIDAK-ADA",
+            },
+            format="json",
+        )
+        self.assertEqual(reg_missing_ship.status_code, status.HTTP_400_BAD_REQUEST)
+
+        Ship.objects.create(
+            name="KM Baru 01",
+            registration_number="REG-NEW-01",
+            owner_id=owner_id,
+            gross_tonnage=25.0,
+        )
+
+        # User self-registers with registered ship -> Diproses
+        with self.captureOnCommitCallbacks(execute=True):
+            anon.post(
+                "/api/auth/register/",
+                {
+                    "username": "user_daftar_sendiri",
+                    "email": "awal@samudera.id",
+                    "password": "Password123!",
+                    "password_confirm": "Password123!",
+                    "role": "owner",
+                    "full_name": "Pemilik Profil Awal",
+                    "ship_code": "REG-NEW-01",
+                },
+                format="json",
+            )
+
+        linked_user = CustomUser.objects.get(username="user_daftar_sendiri")
+        self.assertFalse(linked_user.is_active)
+        self.assertTrue(linked_user.is_pending_verification)
+
+        # SuperAdmin confirms & updates email; username cannot be overwritten manually
+        update_res = sa_client.patch(
+            f"/api/owners/owners/{owner_id}/",
+            {
+                "account_status": "active",
+                "account_email": "baru@samudera.id",
+            },
+            format="json",
+        )
+        self.assertEqual(update_res.status_code, status.HTTP_200_OK)
+        linked_user.refresh_from_db()
+        self.assertTrue(linked_user.is_active)
+        self.assertFalse(linked_user.is_pending_verification)
+        self.assertEqual(linked_user.email, "baru@samudera.id")
+        self.assertEqual(linked_user.username, "user_daftar_sendiri")
+        self.assertEqual(update_res.data["email"], "baru@samudera.id")
+        self.assertEqual(update_res.data["account_status"], "active")

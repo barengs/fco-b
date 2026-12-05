@@ -5,6 +5,7 @@ from .models import Captain, Owner
 from .application.account_status_service import (
     ACCOUNT_WRITE_FIELDS,
     apply_superadmin_account_changes,
+    get_linked_user,
     resolve_account_info,
 )
 
@@ -45,6 +46,12 @@ class AccountLinkedSerializerMixin(serializers.ModelSerializer):
             instance = super().update(instance, validated_data)
             if account_data:
                 apply_superadmin_account_changes(instance, self.account_role, account_data)
+            else:
+                linked_user = get_linked_user(instance)
+                profile_email = (getattr(instance, "email", None) or "").strip()
+                if linked_user and profile_email and (linked_user.email or "").strip() != profile_email:
+                    linked_user.email = profile_email
+                    linked_user.save(update_fields=["email"])
         return instance
 
     def to_representation(self, instance):

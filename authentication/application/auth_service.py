@@ -562,6 +562,11 @@ class AuthApplicationService:
                     .filter(registration_number__iexact=ship_code)
                     .first()
                 )
+                if matched_ship is None:
+                    raise ValueError(
+                        'Nomor registrasi kapal tidak ditemukan di sistem. '
+                        'Data kapal harus didaftarkan terlebih dahulu oleh Super Admin atau Staf Pelabuhan.'
+                    )
 
             if matched_ship and matched_ship.owner:
                 existing_owner = matched_ship.owner
@@ -629,11 +634,47 @@ class AuthApplicationService:
                 matched_ship.owner = owner
                 matched_ship.save(update_fields=['owner'])
                 return owner, True
+            if ship_code:
+                return owner, True
             return owner, False
         elif role == 'captain':
             from owners.models import Captain, Owner
             from ships.models import Ship
             import uuid
+
+            ship_code = (kwargs.get('ship_code') or '').strip()
+            matched_ship = None
+            if ship_code:
+                matched_ship = (
+                    Ship.objects.select_related('owner', 'captain', 'captain__user')
+                    .filter(registration_number__iexact=ship_code)
+                    .first()
+                )
+                if matched_ship is None:
+                    raise ValueError(
+                        'Nomor registrasi kapal tidak ditemukan di sistem. '
+                        'Data kapal harus didaftarkan terlebih dahulu oleh Super Admin atau Staf Pelabuhan.'
+                    )
+
+            if matched_ship and matched_ship.captain:
+                existing_ship_captain = matched_ship.captain
+                if existing_ship_captain.user is not None:
+                    if getattr(existing_ship_captain.user, 'is_pending_verification', False):
+                        raise ValueError('Akun nahkoda untuk nomor registrasi kapal ini sedang diproses verifikasi admin.')
+                    raise ValueError('Akun resmi nahkoda untuk nomor registrasi kapal ini sudah terdaftar.')
+                existing_ship_captain.user = user
+                updated_fields = ['user']
+                if not existing_ship_captain.email and (kwargs.get('email') or user.email):
+                    existing_ship_captain.email = kwargs.get('email') or user.email
+                    updated_fields.append('email')
+                if not existing_ship_captain.phone and kwargs.get('phone'):
+                    existing_ship_captain.phone = kwargs.get('phone')
+                    updated_fields.append('phone')
+                if not existing_ship_captain.address and kwargs.get('address'):
+                    existing_ship_captain.address = kwargs.get('address')
+                    updated_fields.append('address')
+                existing_ship_captain.save(update_fields=updated_fields)
+                return existing_ship_captain, True
 
             license_number = (kwargs.get('license_number') or '').strip()
             if license_number:
@@ -659,18 +700,34 @@ class AuthApplicationService:
                         existing_captain.address = kwargs.get('address')
                         updated_fields.append('address')
                     existing_captain.save(update_fields=updated_fields)
+                    if matched_ship and matched_ship.captain is None:
+                        matched_ship.captain = existing_captain
+                        matched_ship.save(update_fields=['captain'])
                     return existing_captain, True
 
-            ship_code = (kwargs.get('ship_code') or '').strip()
-            owner = None
-            if ship_code:
-                try:
-                    ship = Ship.objects.filter(registration_number__iexact=ship_code).first()
-                    if ship and ship.owner:
-                        owner = ship.owner
-                except Exception:
-                    pass
+            reg_email = (kwargs.get('email') or user.email or '').strip()
+            existing_unlinked_captain = None
+            if reg_email:
+                existing_unlinked_captain = (
+                    Captain.objects.filter(email__iexact=reg_email, user__isnull=True)
+                    .first()
+                )
+            if existing_unlinked_captain:
+                existing_unlinked_captain.user = user
+                updated_fields = ['user']
+                if not existing_unlinked_captain.phone and kwargs.get('phone'):
+                    existing_unlinked_captain.phone = kwargs.get('phone')
+                    updated_fields.append('phone')
+                if not existing_unlinked_captain.address and kwargs.get('address'):
+                    existing_unlinked_captain.address = kwargs.get('address')
+                    updated_fields.append('address')
+                existing_unlinked_captain.save(update_fields=updated_fields)
+                if matched_ship and matched_ship.captain is None:
+                    matched_ship.captain = existing_unlinked_captain
+                    matched_ship.save(update_fields=['captain'])
+                return existing_unlinked_captain, True
 
+            owner = matched_ship.owner if matched_ship and matched_ship.owner else None
             if not owner:
                 owner = Owner.objects.first()
             if not owner:
@@ -693,6 +750,11 @@ class AuthApplicationService:
                 address=kwargs.get('address', ''),
                 years_of_experience=kwargs.get('years_of_experience', 0),
             )
+            if matched_ship and matched_ship.captain is None:
+                matched_ship.captain = captain
+                matched_ship.save(update_fields=['captain'])
+            if ship_code:
+                return captain, True
             return captain, False
         return None, False
 

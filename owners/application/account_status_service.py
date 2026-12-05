@@ -1,10 +1,13 @@
 """Shared helpers for Owner & Captain 3-state account lifecycle management."""
 
+import re
 from typing import Any, Dict, Optional
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
 from rest_framework import serializers
+
+USERNAME_RE = re.compile(r"^[a-zA-Z0-9_.-]+$")
 
 
 ACCOUNT_WRITE_FIELDS = (
@@ -96,7 +99,7 @@ def apply_superadmin_account_changes(
     role_type: str,
     account_data: Dict[str, Any],
 ) -> None:
-    """Atomically create a login account or update account status on behalf of Super Admin."""
+    """Optionally create login credentials for unlinked records or update email/status on linked users."""
     from owners.models import CustomUser
     from authentication.application.auth_service import send_account_status_email
     from authentication.infrastructure.token_service import TokenService
@@ -111,16 +114,34 @@ def apply_superadmin_account_changes(
 
     with transaction.atomic():
         if linked_user is None:
-            if not wants_create and not raw_username:
+            if not wants_create and not raw_username and not raw_password:
+                if requested_status and requested_status != "inactive":
+                    raise serializers.ValidationError(
+                        {
+                            "account_username": (
+                                "Isi username, email, dan kata sandi untuk langsung mengaktifkan akun, "
+                                "atau biarkan status Nonaktif agar user mendaftar mandiri."
+                            )
+                        }
+                    )
                 return
 
             if not raw_username:
                 raise serializers.ValidationError(
                     {"account_username": "Username akun wajib diisi saat membuat akun login."}
                 )
-            if " " in raw_username:
+            if len(raw_username) < 3:
                 raise serializers.ValidationError(
-                    {"account_username": "Username tidak boleh mengandung spasi."}
+                    {"account_username": "Username akun minimal 3 karakter."}
+                )
+            if not USERNAME_RE.match(raw_username):
+                raise serializers.ValidationError(
+                    {
+                        "account_username": (
+                            "Username hanya boleh berisi huruf, angka, titik (.), "
+                            "tanda hubung (-), atau garis bawah (_)."
+                        )
+                    }
                 )
             if len(raw_password) < 8:
                 raise serializers.ValidationError(
@@ -132,6 +153,15 @@ def apply_superadmin_account_changes(
                 )
 
             resolved_email = raw_email or (getattr(instance, "email", None) or "").strip()
+            if not resolved_email:
+                raise serializers.ValidationError(
+                    {"account_email": "Alamat email aktif wajib diisi saat membuat akun login."}
+                )
+
+            if raw_email and (getattr(instance, "email", None) or "").strip() != raw_email:
+                instance.email = raw_email
+                instance.save(update_fields=["email"])
+
             is_active_flag = requested_status != "inactive"
 
             user = CustomUser.objects.create_user(
@@ -153,38 +183,47 @@ def apply_superadmin_account_changes(
                 instance.save(update_fields=["user"])
             return
 
-        if requested_status is None:
-            return
+        if raw_email and (getattr(instance, "email", None) or "").strip() != raw_email:
+            instance.email = raw_email
+            instance.save(update_fields=["email"])
 
-        prev_active = bool(linked_user.is_active)
-        prev_pending = bool(getattr(linked_user, "is_pending_verification", False))
+        resolved_email = raw_email or (getattr(instance, "email", None) or "").strip()
+        user_update_fields = []
+        if resolved_email and (linked_user.email or "").strip() != resolved_email:
+            linked_user.email = resolved_email
+            user_update_fields.append("email")
 
-        if requested_status == "active":
-            next_active = True
-            next_pending = False
-        elif requested_status == "pending":
-            next_active = False
-            next_pending = True
-        else:
-            next_active = False
-            next_pending = False
+        status_changed = False
+        next_active = bool(linked_user.is_active)
+        if requested_status is not None:
+            prev_active = bool(linked_user.is_active)
+            prev_pending = bool(getattr(linked_user, "is_pending_verification", False))
 
-        if (
-            prev_active == next_active
-            and prev_pending == next_pending
-        ):
-            return
+            if requested_status == "active":
+                next_active = True
+                next_pending = False
+            elif requested_status == "pending":
+                next_active = False
+                next_pending = True
+            else:
+                next_active = False
+                next_pending = False
 
-        linked_user.is_active = next_active
-        linked_user.is_pending_verification = next_pending
-        linked_user.save(update_fields=["is_active", "is_pending_verification"])
+            if prev_active != next_active or prev_pending != next_pending:
+                linked_user.is_active = next_active
+                linked_user.is_pending_verification = next_pending
+                user_update_fields.extend(["is_active", "is_pending_verification"])
+                status_changed = True
 
-        if not next_active:
+        if user_update_fields:
+            linked_user.save(update_fields=user_update_fields)
+
+        if status_changed and not next_active:
             Token.objects.filter(user=linked_user).delete()
             TokenService.revoke_all_user_tokens(linked_user)
 
         recipient_email = (linked_user.email or getattr(instance, "email", None) or "").strip()
-        if recipient_email and requested_status in ("active", "inactive"):
+        if status_changed and recipient_email and requested_status in ("active", "inactive"):
             send_account_status_email(
                 recipient_email=recipient_email,
                 username=linked_user.username,
