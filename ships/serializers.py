@@ -50,6 +50,45 @@ class ShipSerializer(serializers.ModelSerializer):
             pass
         return None
 
+    def validate(self, attrs):
+        captain = (
+            attrs.get('captain')
+            if 'captain' in attrs
+            else (self.instance.captain if self.instance else None)
+        )
+        is_active = (
+            attrs.get('active')
+            if 'active' in attrs
+            else (self.instance.active if self.instance else True)
+        )
+        year_built = (
+            attrs.get('year_built')
+            if 'year_built' in attrs
+            else (self.instance.year_built if self.instance else None)
+        )
+
+        if year_built is not None:
+            max_year = datetime.now().year + 1
+            if year_built < 1900 or year_built > max_year:
+                raise serializers.ValidationError({
+                    'year_built': f'Tahun pembuatan kapal harus berada antara 1900 dan {max_year}.'
+                })
+
+        if captain is not None and is_active:
+            conflict_qs = Ship.objects.filter(captain=captain, active=True)
+            if self.instance is not None:
+                conflict_qs = conflict_qs.exclude(pk=self.instance.pk)
+            conflict_ship = conflict_qs.first()
+            if conflict_ship is not None:
+                raise serializers.ValidationError({
+                    'captain': (
+                        f"Nahkoda '{captain.full_name}' sudah bertugas di kapal aktif "
+                        f"'{conflict_ship.name}' ({conflict_ship.registration_number}). "
+                        "Pilih nahkoda yang belum bertugas di kapal lain."
+                    )
+                })
+        return attrs
+
     class Meta:
         model = Ship
         fields = ['id', 'name', 'registration_number', 'owner', 'owner_name', 'captain', 'captain_name',
@@ -59,6 +98,45 @@ class ShipSerializer(serializers.ModelSerializer):
 class QuotaSerializer(serializers.ModelSerializer):
     ship_name = serializers.ReadOnlyField(source='ship.name')
     
+    def validate(self, attrs):
+        captain = (
+            attrs.get('captain')
+            if 'captain' in attrs
+            else (self.instance.captain if self.instance else None)
+        )
+        is_active = (
+            attrs.get('active')
+            if 'active' in attrs
+            else (self.instance.active if self.instance else True)
+        )
+        year_built = (
+            attrs.get('year_built')
+            if 'year_built' in attrs
+            else (self.instance.year_built if self.instance else None)
+        )
+
+        if year_built is not None:
+            max_year = datetime.now().year + 1
+            if year_built < 1900 or year_built > max_year:
+                raise serializers.ValidationError({
+                    'year_built': f'Tahun pembuatan kapal harus berada antara 1900 dan {max_year}.'
+                })
+
+        if captain is not None and is_active:
+            conflict_qs = Ship.objects.filter(captain=captain, active=True)
+            if self.instance is not None:
+                conflict_qs = conflict_qs.exclude(pk=self.instance.pk)
+            conflict_ship = conflict_qs.first()
+            if conflict_ship is not None:
+                raise serializers.ValidationError({
+                    'captain': (
+                        f"Nahkoda '{captain.full_name}' sudah bertugas di kapal aktif "
+                        f"'{conflict_ship.name}' ({conflict_ship.registration_number}). "
+                        "Pilih nahkoda yang belum bertugas di kapal lain."
+                    )
+                })
+        return attrs
+
     class Meta:
         model = Quota
         fields = ['id', 'ship', 'ship_name', 'year', 'quota', 'remaining_quota', 'is_active']

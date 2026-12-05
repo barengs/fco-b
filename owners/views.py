@@ -73,6 +73,13 @@ class IsCaptainOwnerOrAdmin(permissions.BasePermission):
 class AccountManagedViewSetMixin:
     """Enforces Super Admin privileges for inline account creation & status toggles."""
 
+    def list(self, request, *args, **kwargs):
+        if str(request.query_params.get("all", "")).lower() in ("true", "1"):
+            queryset = self.filter_queryset(self.get_queryset())
+            serializer = self.get_serializer(queryset, many=True)
+            return Response(serializer.data)
+        return super().list(request, *args, **kwargs)
+
     def _assert_superadmin_for_account_fields(self, request):
         if has_account_write_intent(request.data) and not is_superadmin_user(request.user):
             raise PermissionDenied(
@@ -192,6 +199,13 @@ class OwnerViewSet(AccountManagedViewSetMixin, viewsets.ModelViewSet):
 
 class AccountManagedViewSetMixin:
     """Enforces Super Admin privileges for inline account creation & status toggles."""
+
+    def list(self, request, *args, **kwargs):
+        if str(request.query_params.get("all", "")).lower() in ("true", "1"):
+            queryset = self.filter_queryset(self.get_queryset())
+            serializer = self.get_serializer(queryset, many=True)
+            return Response(serializer.data)
+        return super().list(request, *args, **kwargs)
 
     def _assert_superadmin_for_account_fields(self, request):
         if has_account_write_intent(request.data) and not is_superadmin_user(request.user):
