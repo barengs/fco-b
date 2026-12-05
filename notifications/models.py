@@ -49,6 +49,7 @@ class Notification(models.Model):
     )
     is_read = models.BooleanField(default=False, db_index=True, verbose_name='Dibaca')
     read_at = models.DateTimeField(null=True, blank=True, verbose_name='Waktu Dibaca')
+    is_dismissed = models.BooleanField(default=False, db_index=True, verbose_name='Dihapus')
     dedupe_key = models.CharField(
         max_length=160,
         blank=True,
@@ -65,6 +66,7 @@ class Notification(models.Model):
         ordering = ['-created_at', '-id']
         indexes = [
             models.Index(fields=['recipient', 'is_read', '-created_at']),
+            models.Index(fields=['recipient', 'is_dismissed', '-created_at']),
             models.Index(fields=['recipient', 'dedupe_key']),
         ]
 

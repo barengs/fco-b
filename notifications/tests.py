@@ -200,3 +200,63 @@ class NotificationSystemTests(TestCase):
         self.assertIn("3 ton", owner_added.message)
         self.assertIn("8 ton", owner_added.message)
         self.assertIn("3 ton", captain_added.message)
+
+    def test_search_delete_one_and_clear_all_notifications(self):
+        n1 = Notification.objects.create(
+            recipient=self.owner_user,
+            title="Kuota menipis",
+            message="Sisa kuota kapal 500 kg.",
+            category="quota",
+            dedupe_key="quota-low-test",
+        )
+        n2 = Notification.objects.create(
+            recipient=self.owner_user,
+            title="Tangkapan tercatat",
+            message="200 kg Tuna Sirip Kuning tercatat.",
+            category="catch",
+            is_read=True,
+        )
+        other_user_notif = Notification.objects.create(
+            recipient=self.captain_user,
+            title="Peringatan lain",
+            message="Jangan terhapus oleh pemilik.",
+            category="fleet",
+        )
+
+        client = APIClient()
+        client.force_authenticate(user=self.owner_user)
+
+        # Search filter works
+        search_res = client.get("/api/notifications/?search=Tuna")
+        self.assertEqual(search_res.status_code, 200)
+        self.assertEqual(len(search_res.data["results"]), 1)
+        self.assertEqual(search_res.data["results"][0]["id"], n2.id)
+
+        # Dismiss one unread notification -> decrements unread_count and hides from list
+        del_res = client.delete(f"/api/notifications/{n1.id}/")
+        self.assertEqual(del_res.status_code, 200)
+        self.assertEqual(del_res.data["unread_count"], 0)
+        n1.refresh_from_db()
+        self.assertTrue(n1.is_dismissed)
+        self.assertTrue(n1.is_read)
+
+        # Live sync dedupe respects dismissed record (never resurfaces)
+        after_list = client.get("/api/notifications/")
+        self.assertFalse(any(item["id"] == n1.id for item in after_list.data["results"]))
+
+        # Clear all notifications for current user only
+        n3 = Notification.objects.create(
+            recipient=self.owner_user,
+            title="Kapal siap berlayar",
+            message="Kapal sudah memiliki nahkoda aktif.",
+            category="fleet",
+        )
+        clear_res = client.delete("/api/notifications/clear/")
+        self.assertEqual(clear_res.status_code, 200)
+        self.assertEqual(clear_res.data["unread_count"], 0)
+        n2.refresh_from_db()
+        n3.refresh_from_db()
+        other_user_notif.refresh_from_db()
+        self.assertTrue(n2.is_dismissed)
+        self.assertTrue(n3.is_dismissed)
+        self.assertFalse(other_user_notif.is_dismissed)
