@@ -252,14 +252,22 @@ class AuthApplicationService:
                 if pending_verification:
                     user.is_active = False
                     user.save(update_fields=['is_active'])
-                    transaction.on_commit(
-                        lambda: send_account_status_email(
+
+                    def _on_pending_commit():
+                        send_account_status_email(
                             user.email,
                             user.username,
                             is_active=False,
                             is_new_pending=True,
                         )
-                    )
+                        try:
+                            from notifications.services import notify_pending_account
+
+                            notify_pending_account(user)
+                        except Exception:
+                            pass
+
+                    transaction.on_commit(_on_pending_commit)
                     return {
                         'pending_verification': True,
                         'is_active': False,

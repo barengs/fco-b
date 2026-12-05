@@ -103,6 +103,14 @@ class SmartScaleApplicationService:
             session_id=session_id
         )
 
+        if anomaly_warning:
+            try:
+                from notifications.services import notify_iot_anomaly
+
+                notify_iot_anomaly(scale, anomaly_warning)
+            except Exception:
+                pass
+
         payload = {
             'event': 'weight_update',
             'reading_id': str(reading.id),

@@ -96,6 +96,11 @@ class QuotaApplicationService:
                 'status_code': 404,
             }
 
+        previous = (
+            self.quota_model.objects.filter(ship=ship, year=year)
+            .values('quota', 'remaining_quota')
+            .first()
+        )
         quota, created = self.quota_model.objects.update_or_create(
             ship=ship,
             year=year,
@@ -105,6 +110,23 @@ class QuotaApplicationService:
                 'is_active': True,
             },
         )
+
+        # If regulator refreshed remaining_quota with the same total quota amount, still notify owner & captain
+        if (
+            not created
+            and previous is not None
+            and float(quota.quota) <= float(previous['quota'])
+            and float(quota.remaining_quota) > float(previous['remaining_quota'])
+        ):
+            try:
+                from django.db import transaction
+                from notifications.services import notify_quota_added
+
+                transaction.on_commit(
+                    lambda: notify_quota_added(quota, added_amount=0.0, is_new=False)
+                )
+            except Exception:
+                pass
 
         action = "ditetapkan" if created else "diperbarui"
         response_data = {

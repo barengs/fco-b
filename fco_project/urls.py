@@ -39,6 +39,7 @@ urlpatterns = [
     path('api/blockchain/', include('blockchain.urls')),  # Add blockchain module URLs
     path('api/iot/', include('iot_scales.urls')),  # Add IoT scales module URLs
     path('api/dashboard/', include('catches.dashboard_urls')),  # Add role dashboard endpoints
+    path('api/notifications/', include('notifications.urls')),
 ]
 
 if settings.DEBUG:

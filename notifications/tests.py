@@ -1,0 +1,202 @@
+from datetime import date
+from decimal import Decimal
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from blockchain.models import BlockchainBlock
+from catches.models import CatchDetail, FishCatch
+from fish.models import FishSpecies
+from owners.models import Captain, CustomUser, Owner
+from ships.models import Quota, Ship
+from .models import Notification
+
+
+class NotificationSystemTests(TestCase):
+    def setUp(self):
+        self.owner_profile = Owner.objects.create(
+            full_name="PT Samudra Jaya",
+            owner_type="company",
+            email="owner@samudra.id",
+        )
+        self.owner_user = CustomUser.objects.create_user(
+            username="owner_samudra",
+            password="Password123!",
+            role="owner",
+            owner=self.owner_profile,
+        )
+
+        self.captain_user = CustomUser.objects.create_user(
+            username="kapten_budi",
+            password="Password123!",
+            role="captain",
+        )
+        self.captain_profile = Captain.objects.create(
+            full_name="Kapten Budi",
+            license_number="SIKPI-001",
+            owner=self.owner_profile,
+            user=self.captain_user,
+        )
+
+        self.superadmin_user = CustomUser.objects.create_user(
+            username="super_admin",
+            password="Password123!",
+            role="superadmin",
+            is_superuser=True,
+        )
+
+        self.species = FishSpecies.objects.create(
+            name="Tuna Sirip Kuning",
+            scientific_name="Thunnus albacares",
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            self.ship = Ship.objects.create(
+                name="KM Bintang Laut",
+                registration_number="REG-9901",
+                owner=self.owner_profile,
+                captain=self.captain_profile,
+                gross_tonnage=Decimal("45.00"),
+                active=True,
+            )
+
+    def test_captain_assignment_notifies_captain(self):
+        notifs = Notification.objects.filter(recipient=self.captain_user, category="fleet")
+        self.assertEqual(notifs.count(), 1)
+        self.assertIn("KM Bintang Laut", notifs.first().message)
+
+    def test_catch_and_low_quota_generate_natural_role_notifications(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            Quota.objects.create(
+                ship=self.ship,
+                year=2026,
+                quota=Decimal("1000.00"),
+                remaining_quota=Decimal("100.00"),
+                is_active=True,
+            )
+            catch = FishCatch.objects.create(
+                ship=self.ship,
+                catch_date=date(2026, 12, 1),
+                catch_type="pelagic",
+                location_latitude=Decimal("-8.123456"),
+                location_longitude=Decimal("115.123456"),
+            )
+            CatchDetail.objects.create(
+                fish_catch=catch,
+                fish_species=self.species,
+                quantity=Decimal("420.00"),
+                unit="kg",
+                pnbp=Decimal("500000.00"),
+            )
+
+        owner_catch_notif = Notification.objects.filter(
+            recipient=self.owner_user, category="catch"
+        ).first()
+        self.assertIsNotNone(owner_catch_notif)
+        self.assertIn("baru bongkar 420 kg", owner_catch_notif.message)
+
+        captain_catch_notif = Notification.objects.filter(
+            recipient=self.captain_user, category="catch"
+        ).first()
+        self.assertIsNotNone(captain_catch_notif)
+        self.assertIn("sudah masuk laporan", captain_catch_notif.message)
+
+        # Low quota (10%) alerts owner, captain, and superadmin
+        self.assertTrue(
+            Notification.objects.filter(recipient=self.owner_user, category="quota").exists()
+        )
+        self.assertTrue(
+            Notification.objects.filter(recipient=self.captain_user, category="quota").exists()
+        )
+        self.assertTrue(
+            Notification.objects.filter(recipient=self.superadmin_user, category="quota").exists()
+        )
+
+    def test_blockchain_mismatch_only_notifies_governance_roles(self):
+        # Create two blocks with broken previous_hash so chain is invalid
+        BlockchainBlock.objects.create(
+            data="genesis",
+            previous_hash="0" * 64,
+            hash="a" * 64,
+        )
+        BlockchainBlock.objects.create(
+            data="tampered",
+            previous_hash="wrong_hash",
+            hash="b" * 64,
+        )
+
+        owner_client = APIClient()
+        owner_client.force_authenticate(user=self.owner_user)
+        res_owner = owner_client.get("/api/notifications/")
+        self.assertEqual(res_owner.status_code, 200)
+        self.assertFalse(
+            any(item["category"] == "blockchain" for item in res_owner.data["results"])
+        )
+
+        admin_client = APIClient()
+        admin_client.force_authenticate(user=self.superadmin_user)
+        res_admin = admin_client.get("/api/notifications/")
+        self.assertEqual(res_admin.status_code, 200)
+        self.assertTrue(
+            any(item["category"] == "blockchain" for item in res_admin.data["results"])
+        )
+
+    def test_mark_read_and_read_all_endpoints(self):
+        notif = Notification.objects.create(
+            recipient=self.owner_user,
+            title="Test",
+            message="Pesan uji",
+            category="catch",
+        )
+        client = APIClient()
+        client.force_authenticate(user=self.owner_user)
+
+        res_list = client.get("/api/notifications/")
+        self.assertEqual(res_list.status_code, 200)
+        self.assertGreaterEqual(res_list.data["unread_count"], 1)
+
+        res_read = client.post(f"/api/notifications/{notif.id}/read/")
+        self.assertEqual(res_read.status_code, 200)
+        notif.refresh_from_db()
+        self.assertTrue(notif.is_read)
+
+        res_all = client.post("/api/notifications/read-all/")
+        self.assertEqual(res_all.status_code, 200)
+        self.assertEqual(res_all.data["unread_count"], 0)
+
+    def test_quota_added_and_increased_notify_owner_and_captain(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            quota = Quota.objects.create(
+                ship=self.ship,
+                year=2026,
+                quota=Decimal("5000.00"),
+                remaining_quota=Decimal("5000.00"),
+                is_active=True,
+            )
+
+        owner_new = Notification.objects.filter(
+            recipient=self.owner_user, category="quota", title="Kuota baru ditambahkan"
+        ).first()
+        captain_new = Notification.objects.filter(
+            recipient=self.captain_user, category="quota", title="Kuota baru untuk kapal"
+        ).first()
+        self.assertIsNotNone(owner_new)
+        self.assertIsNotNone(captain_new)
+        self.assertIn("5 ton", owner_new.message)
+        self.assertIn("5 ton", captain_new.message)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            quota.quota = Decimal("8000.00")
+            quota.remaining_quota = Decimal("8000.00")
+            quota.save()
+
+        owner_added = Notification.objects.filter(
+            recipient=self.owner_user, category="quota", title="Kuota kapal ditambah"
+        ).first()
+        captain_added = Notification.objects.filter(
+            recipient=self.captain_user, category="quota", title="Kuota kapal ditambah"
+        ).first()
+        self.assertIsNotNone(owner_added)
+        self.assertIsNotNone(captain_added)
+        self.assertIn("3 ton", owner_added.message)
+        self.assertIn("8 ton", owner_added.message)
+        self.assertIn("3 ton", captain_added.message)

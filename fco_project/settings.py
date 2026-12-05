@@ -55,6 +55,7 @@ INSTALLED_APPS = [
     'regions',
     'blockchain',  # Add the blockchain module
     'iot_scales',   # Smart IoT scales module
+    'notifications',
 ]
 
 MIDDLEWARE = [
@@ -332,6 +333,10 @@ Termasuk fitur AI untuk rekomendasi kapal dan prediksi kuota berkelanjutan'''
         {
             'name': 'Blockchain',
             'description': 'Endpoint audit kriptografis dan imutabilitas buku besar transaksi perikanan'
+        },
+        {
+            'name': 'Notifications',
+            'description': 'Endpoint pusat notifikasi per peran pengguna dengan ringkasan status terkini'
         },
     ],
 }
