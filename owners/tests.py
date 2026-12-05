@@ -1,3 +1,4 @@
+from django.core.cache import cache
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.authtoken.models import Token
@@ -10,6 +11,7 @@ from ships.models import Ship
 
 class OwnerCaptainAccountLifecycleTests(TestCase):
     def setUp(self):
+        cache.clear()
         self.superadmin = CustomUser.objects.create_user(
             username="superadmin_u",
             email="super@fishpro.id",
@@ -24,6 +26,9 @@ class OwnerCaptainAccountLifecycleTests(TestCase):
             role="admin",
             is_staff=True,
         )
+
+    def tearDown(self):
+        cache.clear()
 
     def test_owner_unlinked_register_pending_then_superadmin_activates(self):
         # 1. Admin creates Owner without login account -> Nonaktif
@@ -338,3 +343,143 @@ class OwnerCaptainAccountLifecycleTests(TestCase):
         self.assertEqual(linked_user.username, "user_daftar_sendiri")
         self.assertEqual(update_res.data["email"], "baru@samudera.id")
         self.assertEqual(update_res.data["account_status"], "active")
+
+    def test_login_returns_distinct_pending_and_inactive_validation(self):
+        """Login returns distinct 403 codes/messages for pending vs deactivated owner/captain accounts."""
+        sa_client = APIClient()
+        sa_client.force_authenticate(user=self.superadmin)
+        anon = APIClient()
+
+        owner = Owner.objects.create(
+            full_name="Pemilik Status",
+            owner_type="individual",
+            email="pemilik_status@test.com",
+        )
+        captain = Captain.objects.create(
+            full_name="Nahkoda Status",
+            license_number="LIC-STATUS-01",
+            owner=owner,
+            email="nahkoda_status@test.com",
+        )
+        Ship.objects.create(
+            name="KM Status 01",
+            registration_number="REG-STAT-01",
+            owner=owner,
+            captain=captain,
+            gross_tonnage=30.0,
+        )
+
+        # Self-register both owner and captain linked to the ship -> pending_verification=True
+        anon.post(
+            "/api/auth/register/",
+            {
+                "username": "owner_pending_login",
+                "email": "pemilik_status@test.com",
+                "password": "OwnerPass123!",
+                "password_confirm": "OwnerPass123!",
+                "role": "owner",
+                "full_name": "Pemilik Status",
+                "ship_code": "REG-STAT-01",
+            },
+            format="json",
+        )
+        anon.post(
+            "/api/auth/register/",
+            {
+                "username": "captain_pending_login",
+                "email": "nahkoda_status@test.com",
+                "password": "CaptainPass123!",
+                "password_confirm": "CaptainPass123!",
+                "role": "captain",
+                "full_name": "Nahkoda Status",
+                "ship_code": "REG-STAT-01",
+                "license_number": "LIC-STATUS-01",
+            },
+            format="json",
+        )
+
+        # 1. Wrong password must still return 400 (must not leak status)
+        wrong_pwd = anon.post(
+            "/api/auth/login/",
+            {"username": "owner_pending_login", "password": "WrongPassword!"},
+            format="json",
+        )
+        self.assertEqual(wrong_pwd.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 2. Pending owner login (username & ship_code) -> 403 account_pending
+        for ident in ("owner_pending_login", "REG-STAT-01"):
+            res = anon.post(
+                "/api/auth/login/",
+                {"username": ident, "password": "OwnerPass123!"},
+                format="json",
+            )
+            self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+            self.assertEqual(res.data["error_code"], "account_pending")
+            self.assertEqual(res.data["account_status"], "pending")
+
+        # 3. Pending captain login (username & shared ship_code) -> 403 account_pending
+        for ident in ("captain_pending_login", "REG-STAT-01"):
+            res = anon.post(
+                "/api/auth/login/",
+                {"username": ident, "password": "CaptainPass123!"},
+                format="json",
+            )
+            self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+            self.assertEqual(res.data["error_code"], "account_pending")
+            self.assertEqual(res.data["account_status"], "pending")
+
+        # Activate both, then verify captain can login with shared ship registration number
+        cache.clear()
+        self.assertEqual(
+            sa_client.post(
+                f"/api/owners/owners/{owner.id}/account-status/",
+                {"is_active": True},
+                format="json",
+            ).status_code,
+            status.HTTP_200_OK,
+        )
+        self.assertEqual(
+            sa_client.post(
+                f"/api/owners/captains/{captain.id}/account-status/",
+                {"is_active": True},
+                format="json",
+            ).status_code,
+            status.HTTP_200_OK,
+        )
+        cap_active_login = anon.post(
+            "/api/auth/login/",
+            {"username": "REG-STAT-01", "password": "CaptainPass123!"},
+            format="json",
+        )
+        self.assertEqual(cap_active_login.status_code, status.HTTP_200_OK)
+        self.assertEqual(cap_active_login.data["username"], "captain_pending_login")
+
+        # 4. Admin deactivates both -> 403 account_inactive
+        sa_client.post(
+            f"/api/owners/owners/{owner.id}/account-status/",
+            {"is_active": False, "reason": "Dokumen kedaluwarsa"},
+            format="json",
+        )
+        sa_client.post(
+            f"/api/owners/captains/{captain.id}/account-status/",
+            {"is_active": False, "reason": "Sertifikat habis masa berlaku"},
+            format="json",
+        )
+
+        owner_inactive = anon.post(
+            "/api/auth/login/",
+            {"username": "owner_pending_login", "password": "OwnerPass123!"},
+            format="json",
+        )
+        self.assertEqual(owner_inactive.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(owner_inactive.data["error_code"], "account_inactive")
+        self.assertEqual(owner_inactive.data["account_status"], "inactive")
+
+        captain_inactive = anon.post(
+            "/api/auth/login/",
+            {"username": "REG-STAT-01", "password": "CaptainPass123!"},
+            format="json",
+        )
+        self.assertEqual(captain_inactive.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(captain_inactive.data["error_code"], "account_inactive")
+        self.assertEqual(captain_inactive.data["account_status"], "inactive")

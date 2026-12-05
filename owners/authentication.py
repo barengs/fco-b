@@ -20,25 +20,30 @@ class ShipNumberOrUsernameBackend(ModelBackend):
         try:
             # First, try to find a user with the provided username
             user = User._default_manager.get(username=username)
+            if user.check_password(password) and self.user_can_authenticate(user):
+                return user
+            return None
         except User.DoesNotExist:
             # If not found, check if it's a ship registration number
             try:
-                ship = Ship._default_manager.get(registration_number=username)
-                # Get the owner or captain associated with this ship
-                if ship.owner and ship.owner.user:
-                    user = ship.owner.user
-                elif ship.captain and ship.captain.user:
-                    user = ship.captain.user
-                else:
+                ship = (
+                    Ship._default_manager.select_related('owner__user', 'captain__user')
+                    .filter(registration_number__iexact=username)
+                    .first()
+                )
+                if not ship:
                     return None
+                candidates = []
+                if ship.owner and getattr(ship.owner, 'user', None):
+                    candidates.append(ship.owner.user)
+                if ship.captain and getattr(ship.captain, 'user', None):
+                    candidates.append(ship.captain.user)
+                for candidate in candidates:
+                    if candidate.check_password(password) and self.user_can_authenticate(candidate):
+                        return candidate
+                return None
             except ObjectDoesNotExist:
                 return None
-        
-        # Check the password
-        if user.check_password(password) and self.user_can_authenticate(user):
-            return user
-        
-        return None
     
     def get_user(self, user_id):
         try:

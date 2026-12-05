@@ -179,11 +179,29 @@ class AuthApplicationService:
 
         user = authenticate(request=request, username=username, password=password)
         if not user:
-            candidate = self.find_user_by_identifier(username)
-            if candidate and not candidate.is_active and candidate.check_password(password):
+            candidate = self._find_matching_login_candidate(username, password)
+            if candidate and not candidate.is_active:
+                is_pending = bool(getattr(candidate, 'is_pending_verification', False))
+                if is_pending:
+                    return {
+                        'inactive_account': True,
+                        'account_status': 'pending',
+                        'error_code': 'account_pending',
+                        'username': candidate.username,
+                        'error': (
+                            'Akun Anda masih dalam tahap proses verifikasi oleh admin/staf pelabuhan. '
+                            'Silakan tunggu konfirmasi sebelum dapat masuk ke sistem.'
+                        ),
+                    }
                 return {
                     'inactive_account': True,
-                    'error': 'Akun Anda saat ini dinonaktifkan atau sedang menunggu verifikasi admin. Silakan periksa email Anda.',
+                    'account_status': 'inactive',
+                    'error_code': 'account_inactive',
+                    'username': candidate.username,
+                    'error': (
+                        'Akun Anda saat ini sedang dinonaktifkan oleh administrator. '
+                        'Silakan hubungi admin atau staf pelabuhan untuk informasi lebih lanjut.'
+                    ),
                 }
             if clean_key:
                 cache.set(fail_cache_key, cache.get(fail_cache_key, 0) + 1, timeout=900)
@@ -306,35 +324,51 @@ class AuthApplicationService:
         except Exception as e:
             return None
 
-    def find_user_by_identifier(self, identifier: str):
-        """Find user by email, username, or ship registration number."""
+    def _find_login_candidates(self, identifier: str) -> list:
+        """Collect all candidate users matching email, username, or ship registration number."""
         clean_id = (identifier or '').strip()
         if not clean_id:
-            return None
+            return []
 
-        # 1. By email
-        user = self.User.objects.filter(email__iexact=clean_id).first()
-        if user:
-            return user
+        candidates = []
+        seen_ids = set()
 
-        # 2. By username
-        user = self.User.objects.filter(username__iexact=clean_id).first()
-        if user:
-            return user
+        def _add(u):
+            if u is not None and u.pk not in seen_ids:
+                seen_ids.add(u.pk)
+                candidates.append(u)
 
-        # 3. By ship registration number
+        _add(self.User.objects.filter(email__iexact=clean_id).first())
+        _add(self.User.objects.filter(username__iexact=clean_id).first())
+
         try:
             from ships.models import Ship
-            ship = Ship.objects.filter(registration_number__iexact=clean_id).first()
+            ship = (
+                Ship.objects.select_related('owner__user', 'captain__user')
+                .filter(registration_number__iexact=clean_id)
+                .first()
+            )
             if ship:
-                if ship.owner and getattr(ship.owner, 'user', None):
-                    return ship.owner.user
-                if ship.captain and getattr(ship.captain, 'user', None):
-                    return ship.captain.user
+                if ship.owner:
+                    _add(getattr(ship.owner, 'user', None))
+                if ship.captain:
+                    _add(getattr(ship.captain, 'user', None))
         except Exception:
             pass
 
+        return candidates
+
+    def _find_matching_login_candidate(self, identifier: str, password: str):
+        """Return candidate user whose password matches identifier lookup."""
+        for candidate in self._find_login_candidates(identifier):
+            if candidate.check_password(password):
+                return candidate
         return None
+
+    def find_user_by_identifier(self, identifier: str):
+        """Find primary user by email, username, or ship registration number."""
+        candidates = self._find_login_candidates(identifier)
+        return candidates[0] if candidates else None
 
     def request_password_reset(self, identifier: str) -> Dict[str, Any]:
         """Generate and store OTP for password reset."""

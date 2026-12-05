@@ -99,7 +99,15 @@ class AuthViewSet(viewsets.ViewSet):
             return Response({'error': 'Username atau kata sandi belum sesuai, silakan coba lagi.'}, status=status.HTTP_400_BAD_REQUEST)
 
         if result.get('inactive_account'):
-            return Response({'error': result['error']}, status=status.HTTP_403_FORBIDDEN)
+            return Response(
+                {
+                    'error': result['error'],
+                    'error_code': result.get('error_code', 'account_inactive'),
+                    'account_status': result.get('account_status', 'inactive'),
+                    'username': result.get('username'),
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         return Response(result, status=status.HTTP_200_OK)
 
