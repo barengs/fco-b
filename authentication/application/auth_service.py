@@ -189,8 +189,8 @@ class AuthApplicationService:
                         'error_code': 'account_pending',
                         'username': candidate.username,
                         'error': (
-                            'Akun Anda masih dalam tahap proses verifikasi oleh admin/staf pelabuhan. '
-                            'Silakan tunggu konfirmasi sebelum dapat masuk ke sistem.'
+                            'Admin atau staf pelabuhan sedang memeriksa akun Anda. '
+                            'Anda bisa masuk ke sistem setelah verifikasi disetujui.'
                         ),
                     }
                 return {
@@ -199,8 +199,8 @@ class AuthApplicationService:
                     'error_code': 'account_inactive',
                     'username': candidate.username,
                     'error': (
-                        'Akun Anda saat ini sedang dinonaktifkan oleh administrator. '
-                        'Silakan hubungi admin atau staf pelabuhan untuk informasi lebih lanjut.'
+                        'Akun Anda sementara dinonaktifkan oleh admin atau staf pelabuhan. '
+                        'Silakan hubungi admin pelabuhan untuk mengaktifkannya kembali.'
                     ),
                 }
             if clean_key:
@@ -291,8 +291,8 @@ class AuthApplicationService:
                         'pending_verification': True,
                         'is_active': False,
                         'message': (
-                            'Pendaftaran berhasil dikirim. Akun Anda saat ini dinonaktifkan sementara '
-                            'menunggu verifikasi admin/staf pelabuhan; notifikasi telah dikirim ke email Anda.'
+                            'Pendaftaran berhasil dikirim. Admin atau staf pelabuhan sedang memeriksa '
+                            'akun Anda; Anda bisa masuk ke sistem setelah verifikasi disetujui.'
                         ),
                         'user_id': user.pk,
                         'username': user.username,
