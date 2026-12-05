@@ -37,16 +37,53 @@ class OwnerApplicationService:
     def _get_model(self, app_label: str, model_name: str):
         return apps.get_model(app_label, model_name)
 
-    def get_owners_queryset(self, search: Optional[str] = None):
-        """Get queryset for owners with prefetch and optional search filtering."""
-        qs = self.model.objects.exclude(full_name__startswith='Owner of ').prefetch_related('ships', 'captains')
+    def get_owners_queryset(
+        self,
+        search: Optional[str] = None,
+        account_status: Optional[str] = None,
+    ):
+        """Get queryset for owners with select_related/prefetch and optional filters."""
+        qs = (
+            self.model.objects.exclude(full_name__startswith='Owner of ')
+            .select_related('user')
+            .prefetch_related('ships', 'captains')
+            .order_by('-id')
+        )
         if search:
-            qs = qs.filter(full_name__icontains=search)
+            qs = qs.filter(
+                Q(full_name__icontains=search)
+                | Q(email__icontains=search)
+                | Q(phone__icontains=search)
+                | Q(user__username__icontains=search)
+            )
+        if account_status == 'active':
+            qs = qs.filter(user__isnull=False, user__is_active=True)
+        elif account_status == 'pending':
+            qs = qs.filter(
+                user__isnull=False,
+                user__is_active=False,
+                user__is_pending_verification=True,
+            )
+        elif account_status == 'inactive':
+            qs = qs.filter(
+                Q(user__isnull=True)
+                | Q(user__is_active=False, user__is_pending_verification=False)
+            )
         return qs
 
-    def get_captains_queryset(self, user=None, owner_id=None, search: Optional[str] = None):
+    def get_captains_queryset(
+        self,
+        user=None,
+        owner_id=None,
+        search: Optional[str] = None,
+        account_status: Optional[str] = None,
+    ):
         """Get queryset for captains with role-based and search filtering."""
-        qs = self.captain_model.objects.select_related('owner').prefetch_related('ships')
+        qs = (
+            self.captain_model.objects.select_related('owner', 'user')
+            .prefetch_related('ships')
+            .order_by('-id')
+        )
 
         if user and getattr(user, 'role', '') == 'owner':
             owner_obj = getattr(user, 'owner', None)
@@ -64,7 +101,25 @@ class OwnerApplicationService:
             ).distinct()
 
         if search:
-            qs = qs.filter(full_name__icontains=search)
+            qs = qs.filter(
+                Q(full_name__icontains=search)
+                | Q(license_number__icontains=search)
+                | Q(email__icontains=search)
+                | Q(user__username__icontains=search)
+            )
+        if account_status == 'active':
+            qs = qs.filter(user__isnull=False, user__is_active=True)
+        elif account_status == 'pending':
+            qs = qs.filter(
+                user__isnull=False,
+                user__is_active=False,
+                user__is_pending_verification=True,
+            )
+        elif account_status == 'inactive':
+            qs = qs.filter(
+                Q(user__isnull=True)
+                | Q(user__is_active=False, user__is_pending_verification=False)
+            )
         return qs
 
     def get_all_owners(self) -> List[dict]:

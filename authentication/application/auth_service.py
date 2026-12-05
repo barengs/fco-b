@@ -251,7 +251,8 @@ class AuthApplicationService:
 
                 if pending_verification:
                     user.is_active = False
-                    user.save(update_fields=['is_active'])
+                    user.is_pending_verification = True
+                    user.save(update_fields=['is_active', 'is_pending_verification'])
 
                     def _on_pending_commit():
                         send_account_status_email(
@@ -300,6 +301,8 @@ class AuthApplicationService:
                     'roles': [user.role],
                     'profile': self._build_profile_response(user, role, profile),
                 }
+        except ValueError as ve:
+            return {'error_message': str(ve)}
         except Exception as e:
             return None
 
@@ -562,8 +565,11 @@ class AuthApplicationService:
 
             if matched_ship and matched_ship.owner:
                 existing_owner = matched_ship.owner
-                if getattr(existing_owner, 'user', None) is not None:
-                    raise ValueError('Akun resmi pemilik kapal untuk nomor registrasi ini sudah aktif.')
+                linked_owner_user = getattr(existing_owner, 'user', None)
+                if linked_owner_user is not None:
+                    if getattr(linked_owner_user, 'is_pending_verification', False):
+                        raise ValueError('Akun pemilik kapal untuk nomor registrasi ini sedang diproses verifikasi admin.')
+                    raise ValueError('Akun resmi pemilik kapal untuk nomor registrasi ini sudah terdaftar.')
                 updated_fields = []
                 if not existing_owner.email and (kwargs.get('email') or user.email):
                     existing_owner.email = kwargs.get('email') or user.email
@@ -579,6 +585,35 @@ class AuthApplicationService:
                 user.owner = existing_owner
                 user.save(update_fields=['owner'])
                 return existing_owner, True
+
+            reg_email = (kwargs.get('email') or user.email or '').strip()
+            existing_unlinked_owner = None
+            if reg_email:
+                existing_unlinked_owner = (
+                    Owner.objects.filter(email__iexact=reg_email, user__isnull=True)
+                    .exclude(full_name__startswith='Owner of ')
+                    .first()
+                )
+
+            if existing_unlinked_owner:
+                updated_fields = []
+                if not existing_unlinked_owner.phone and kwargs.get('phone'):
+                    existing_unlinked_owner.phone = kwargs.get('phone')
+                    updated_fields.append('phone')
+                if not existing_unlinked_owner.address and kwargs.get('address'):
+                    existing_unlinked_owner.address = kwargs.get('address')
+                    updated_fields.append('address')
+                if not existing_unlinked_owner.contact_info and kwargs.get('contact_info'):
+                    existing_unlinked_owner.contact_info = kwargs.get('contact_info')
+                    updated_fields.append('contact_info')
+                if updated_fields:
+                    existing_unlinked_owner.save(update_fields=updated_fields)
+                user.owner = existing_unlinked_owner
+                user.save(update_fields=['owner'])
+                if matched_ship and matched_ship.owner is None:
+                    matched_ship.owner = existing_unlinked_owner
+                    matched_ship.save(update_fields=['owner'])
+                return existing_unlinked_owner, True
 
             owner = Owner.objects.create(
                 full_name=full_name or user.username,
@@ -609,7 +644,9 @@ class AuthApplicationService:
                 )
                 if existing_captain:
                     if existing_captain.user is not None:
-                        raise ValueError('Akun resmi nahkoda untuk nomor lisensi ini sudah aktif.')
+                        if getattr(existing_captain.user, 'is_pending_verification', False):
+                            raise ValueError('Akun nahkoda untuk nomor lisensi ini sedang diproses verifikasi admin.')
+                        raise ValueError('Akun resmi nahkoda untuk nomor lisensi ini sudah terdaftar.')
                     existing_captain.user = user
                     updated_fields = ['user']
                     if not existing_captain.email and (kwargs.get('email') or user.email):

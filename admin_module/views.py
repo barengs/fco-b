@@ -538,7 +538,7 @@ class AdminUserViewSet(viewsets.ReadOnlyModelViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
-    @action(detail=False, methods=['get'], url_path='pending-accounts', permission_classes=[IsAdminRole])
+    @action(detail=False, methods=['get'], url_path='pending-accounts', permission_classes=[IsSuperAdminRole])
     def pending_accounts(self, request):
         """List owner/captain accounts awaiting verification or managed activation."""
         include_all = str(request.query_params.get('all', 'true')).lower() in ('true', '1')
@@ -557,6 +557,16 @@ class AdminUserViewSet(viewsets.ReadOnlyModelViewSet):
                 full_name = u.captain.full_name or u.username
                 detail = f"Lisensi: {u.captain.license_number}"
 
+            if u.is_active:
+                acc_status = 'active'
+                acc_label = 'Aktif'
+            elif getattr(u, 'is_pending_verification', False):
+                acc_status = 'pending'
+                acc_label = 'Diproses'
+            else:
+                acc_status = 'inactive'
+                acc_label = 'Nonaktif'
+
             results.append({
                 'id': u.id,
                 'username': u.username,
@@ -565,12 +575,15 @@ class AdminUserViewSet(viewsets.ReadOnlyModelViewSet):
                 'full_name': full_name,
                 'detail': detail,
                 'is_active': u.is_active,
+                'is_pending_verification': getattr(u, 'is_pending_verification', False),
+                'account_status': acc_status,
+                'account_status_label': acc_label,
                 'date_joined': u.date_joined.isoformat() if u.date_joined else None,
             })
 
         return Response({'results': results}, status=status.HTTP_200_OK)
 
-    @action(detail=True, methods=['post'], url_path='set-active', permission_classes=[IsAdminRole])
+    @action(detail=True, methods=['post'], url_path='set-active', permission_classes=[IsSuperAdminRole])
     def set_active(self, request, pk=None):
         """Activate or deactivate a user account and send an email notification."""
         from authentication.application.auth_service import send_account_status_email
@@ -595,7 +608,8 @@ class AdminUserViewSet(viewsets.ReadOnlyModelViewSet):
         reason = (request.data.get('reason') or '').strip()
 
         target_user.is_active = next_active
-        target_user.save(update_fields=['is_active'])
+        target_user.is_pending_verification = False
+        target_user.save(update_fields=['is_active', 'is_pending_verification'])
 
         if not next_active:
             Token.objects.filter(user=target_user).delete()

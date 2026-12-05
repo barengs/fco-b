@@ -372,16 +372,18 @@ def notify_iot_anomaly(scale, warning_message: str) -> None:
 
 def notify_pending_account(registered_user: CustomUser) -> None:
     """Notify SuperAdmins when a newly registered user awaits manual approval."""
+    role_key = getattr(registered_user, "role", "owner")
+    action_url = "/admin/captains" if role_key == "captain" else "/admin/owners"
     for admin_user in _get_users_for_roles("superadmin"):
         create_notification(
             admin_user,
             title="Akun baru menunggu persetujuan",
-            message=f"Akun {registered_user.username} baru mendaftar dan menunggu diaktifkan.",
+            message=f"Akun {registered_user.username} baru mendaftar dan berstatus Diproses untuk aktivasi.",
             category="account",
             severity="info",
-            action_url="/admin/users",
+            action_url=action_url,
             dedupe_key=f"pending-user-{registered_user.id}",
-            metadata={"user_id": registered_user.id},
+            metadata={"user_id": registered_user.id, "role": role_key},
         )
 
 

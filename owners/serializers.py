@@ -1,64 +1,118 @@
+from django.db import transaction
 from rest_framework import serializers
-from django.contrib.auth import get_user_model
-from .models import Owner, Captain
 
-User = get_user_model()
+from .models import Captain, Owner
+from .application.account_status_service import (
+    ACCOUNT_WRITE_FIELDS,
+    apply_superadmin_account_changes,
+    resolve_account_info,
+)
 
-class OwnerSerializer(serializers.ModelSerializer):
-    """Serializer for Owner with related ships and captains"""
+
+class AccountLinkedSerializerMixin(serializers.ModelSerializer):
+    """Shared account lifecycle fields & SuperAdmin creation/status hooks."""
+
+    account_role: str = "owner"
+
+    create_account = serializers.BooleanField(required=False, default=False, write_only=True)
+    account_username = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    account_password = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    account_email = serializers.EmailField(required=False, allow_blank=True, write_only=True)
+    account_status = serializers.ChoiceField(
+        choices=[("active", "Aktif"), ("inactive", "Nonaktif"), ("pending", "Diproses")],
+        required=False,
+        write_only=True,
+    )
+
+    def _pop_account_data(self, validated_data):
+        account_data = {}
+        for field in ACCOUNT_WRITE_FIELDS:
+            if field in validated_data:
+                account_data[field] = validated_data.pop(field)
+        return account_data
+
+    def create(self, validated_data):
+        account_data = self._pop_account_data(validated_data)
+        with transaction.atomic():
+            instance = super().create(validated_data)
+            if account_data:
+                apply_superadmin_account_changes(instance, self.account_role, account_data)
+        return instance
+
+    def update(self, instance, validated_data):
+        account_data = self._pop_account_data(validated_data)
+        with transaction.atomic():
+            instance = super().update(instance, validated_data)
+            if account_data:
+                apply_superadmin_account_changes(instance, self.account_role, account_data)
+        return instance
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data.update(resolve_account_info(instance))
+        return data
+
+
+class OwnerSerializer(AccountLinkedSerializerMixin):
+    """Serializer for Owner with related ships, captains, and linked account info."""
+
+    account_role = "owner"
+
     ships = serializers.SerializerMethodField()
     captains = serializers.SerializerMethodField()
-    
+
     class Meta:
         model = Owner
-        fields = '__all__'
-    
+        fields = "__all__"
+
     def get_ships(self, obj):
-        """Get ships associated with this owner"""
+        """Get ships associated with this owner."""
         ships = obj.ships.all()
-        # Return basic ship information to avoid circular imports
         return [
             {
-                'id': ship.id,
-                'name': ship.name,
-                'registration_number': ship.registration_number,
-                'active': ship.active
+                "id": ship.id,
+                "name": ship.name,
+                "registration_number": ship.registration_number,
+                "active": ship.active,
             }
             for ship in ships
         ]
-    
+
     def get_captains(self, obj):
-        """Get captains associated with this owner"""
+        """Get captains associated with this owner."""
         captains = obj.captains.all()
-        # Return basic captain information
         return [
             {
-                'id': captain.id,
-                'name': captain.full_name,
-                'license_number': captain.license_number
+                "id": captain.id,
+                "name": captain.full_name,
+                "license_number": captain.license_number,
             }
             for captain in captains
         ]
 
-class CaptainSerializer(serializers.ModelSerializer):
-    """Serializer for Captain with related ships and owner"""
+
+class CaptainSerializer(AccountLinkedSerializerMixin):
+    """Serializer for Captain with related ships, owner, and linked account info."""
+
+    account_role = "captain"
+
     ships = serializers.SerializerMethodField()
-    owner_name = serializers.CharField(source='owner.name', read_only=True)
-    
+    owner_name = serializers.ReadOnlyField(source="owner.full_name")
+
     class Meta:
         model = Captain
-        fields = '__all__'
-    
+        fields = "__all__"
+        read_only_fields = ("user",)
+
     def get_ships(self, obj):
-        """Get ships operated by this captain"""
+        """Get ships operated by this captain."""
         ships = obj.ships.all()
-        # Return basic ship information to avoid circular imports
         return [
             {
-                'id': ship.id,
-                'name': ship.name,
-                'registration_number': ship.registration_number,
-                'active': ship.active
+                "id": ship.id,
+                "name": ship.name,
+                "registration_number": ship.registration_number,
+                "active": ship.active,
             }
             for ship in ships
         ]

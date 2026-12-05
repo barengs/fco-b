@@ -174,10 +174,15 @@ def check_captain_license(request):
         })
 
     if captain.user is not None:
+        is_pending = getattr(captain.user, 'is_pending_verification', False)
         return Response({
             'exists': True,
             'status': 'taken',
-            'message': 'Akun resmi nahkoda untuk nomor lisensi ini sudah aktif. Silakan masuk atau gunakan nomor lisensi milik Anda sendiri.',
+            'message': (
+                'Akun nahkoda untuk nomor lisensi ini sedang diproses verifikasi admin.'
+                if is_pending
+                else 'Akun resmi nahkoda untuk nomor lisensi ini sudah aktif. Silakan masuk atau gunakan nomor lisensi milik Anda sendiri.'
+            ),
             'captain': {
                 'id': captain.id,
                 'full_name': captain.full_name,
@@ -189,9 +194,10 @@ def check_captain_license(request):
     return Response({
         'exists': True,
         'status': 'unassigned',
-        'message': 'Nomor lisensi terdaftar di sistem. Pendaftaran akun akan berstatus menunggu verifikasi admin/staf pelabuhan.',
+        'message': 'Nomor lisensi terdaftar di sistem. Setelah mendaftar, status akun menjadi Diproses menunggu aktivasi admin.',
         'captain': {
             'id': captain.id,
+            'full_name': captain.full_name,
             'license_number': captain.license_number,
             'years_of_experience': captain.years_of_experience,
             'has_account': False,

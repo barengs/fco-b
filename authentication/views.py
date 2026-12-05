@@ -168,6 +168,8 @@ class AuthViewSet(viewsets.ViewSet):
 
             if result is None:
                 return Response({'error': 'Pendaftaran belum berhasil. Pastikan semua data sudah diisi dengan benar ya.'}, status=status.HTTP_400_BAD_REQUEST)
+            if isinstance(result, dict) and result.get('error_message'):
+                return Response({'error': result['error_message']}, status=status.HTTP_400_BAD_REQUEST)
 
             return Response(result, status=status.HTTP_201_CREATED)
         return Response({'error': serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
