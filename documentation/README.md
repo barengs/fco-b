@@ -44,8 +44,10 @@ Panduan teknis dan implementasi fitur spesifik per domain bisnis:
 - [SHIP_REGISTRATION_CHECK.md](features/SHIP_REGISTRATION_CHECK.md): Validasi nomor izin dan registrasi kapal.
 - [QUOTA_PREDICTION_SUMMARY.md](features/QUOTA_PREDICTION_SUMMARY.md): Ringkasan modul kuota & optimasi NSGA-III.
 - [LSTM_EPOCH_CHANGES.md](features/LSTM_EPOCH_CHANGES.md): Kalibrasi epoch model prediksi LSTM.
-- [REGIONS_MODULE.md](features/REGIONS_MODULE.md): Dokumentasi modul wilayah laut WPPNRI.
+- [REGIONS_MODULE.md](features/REGIONS_MODULE.md): Dokumentasi modul wilayah laut WPPNRI (termasuk dukungan `?all=true` dan pembatasan akses tulis).
 - [SUPER_ADMIN_GUIDE.md](features/SUPER_ADMIN_GUIDE.md): Panduan inisialisasi dan akses Super Administrator.
+- [NOTIFICATIONS_FEATURE.md](features/NOTIFICATIONS_FEATURE.md): Sistem notifikasi real-time berbasis peran, sinkronisasi *live alerts*, *soft-delete*, dan deduplikasi.
+- [WPP_POTENTIAL_ML.md](features/WPP_POTENTIAL_ML.md): Prediksi potensi 11 WPP NRI menggunakan model ganda `RandomForestRegressor` dan *cold-start fallback*.
 
 ---
 

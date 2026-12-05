@@ -111,18 +111,25 @@ fco-b/
 │   ├── wsgi.py / asgi.py       # WSGI/ASGI entry point
 │   └── templates/              # Template kustom Swagger/Redoc
 │
-├── authentication/             # Modul Autentikasi Pengguna & Token
+├── authentication/             # Modul Autentikasi Pengguna, Profil & Token
 │   ├── domain/                 # Role mapping & User profile entities
-│   ├── application/            # AuthApplicationService (login, register, logout)
+│   ├── application/            # AuthApplicationService (3-state login, register, profile, change-password)
 │   ├── infrastructure/         # TokenService (DRF AuthToken & lifecycle)
-│   ├── serializers.py          # Serializer registrasi & login
+│   ├── serializers.py          # Serializer registrasi, login, ProfileUpdate, ChangePassword
 │   ├── urls.py                 # Rute: /api/auth/
-│   └── views.py                # Presentation ViewSet
+│   └── views.py                # Presentation ViewSet & API views
 │
-├── catches/                    # Modul Laporan Tangkapan & Analitik PNBP
+├── notifications/              # Modul Notifikasi Real-Time & Live Alerts
+│   ├── models.py               # Model Notification (is_read, is_dismissed, dedupe_key, metadata)
+│   ├── serializers.py          # NotificationSerializer
+│   ├── signals.py              # Trigger otomatis pada Ship, Quota, CatchDetail
+│   ├── services.py             # Notifier per peran & sync_live_alerts_for_user
+│   └── urls.py                 # Rute: /api/notifications/
+│
+├── catches/                    # Modul Laporan Tangkapan, Analitik PNBP & Potensi WPP
 │   ├── domain/                 # Aturan perhitungan PNBP & PNKP (PP 85/2021)
-│   ├── application/            # CatchApplicationService, PNBPredictionService
-│   ├── infrastructure/         # PNBPredictor (Regresi, MLP, NSGA-III, ARIMA)
+│   ├── application/            # CatchApplicationService, PNBPredictionService, WppPotentialService
+│   ├── infrastructure/         # PNBPredictor (Regresi, MLP, NSGA-III, ARIMA) & WppPotentialPredictor (Dual RandomForest)
 │   ├── presentation/           # Permissions Anti-IDOR & PNBP Views
 │   ├── dashboard_views.py      # Agregasi Dashboard Admin, Regulator, Owner, Captain
 │   ├── dashboard_urls.py       # Rute: /api/dashboard/
@@ -218,6 +225,13 @@ Menyediakan agregasi KPI dan analitik instan tanpa komputasi berulang di sisi fr
 * `GET /api/dashboard/regulator/` — Total armada diawasi, radar kepatuhan kuota, jumlah kapal kategori waspada/kritis, status timbangan IoT aktif, dan audit blockchain. *(Akses: Regulator & Admin)*
 * `GET /api/dashboard/owner/` — KPI armada milik pengguna, sisa kuota rata-rata kapal, total tagihan PNBP berjalan, daftar status operasional kapal dan nahkoda. *(Akses: Owner & Admin)*
 * `GET /api/dashboard/captain/` — Spesifikasi teknis kapal yang dinahkodai, kuota tahun aktif (terpakai vs tersisa), 5 riwayat tangkapan tersegel terakhir. *(Akses: Captain & Admin)*
+* `GET /api/dashboard/wpp-potential/` — Peringkat dan rekomendasi teratas seluruh 11 WPP NRI berdasarkan model ganda `RandomForestRegressor` (popularitas trip + CPUE) dengan *cold-start fallback* (`historical_aggregation_fallback`). *(Akses: Seluruh peran terautentikasi)*
+
+### C. Notifikasi Real-Time, Siklus Akun & Endpoint Dropdown (`/api/notifications/`, `/api/auth/`, `/api/owners/`, `/api/regions/`)
+* **Notifikasi (`/api/notifications/`)**: `GET /api/notifications/` (`?unread_only=true`, `?search=...`, `?limit=50`, otomatis menjalankan `sync_live_alerts_for_user`), `POST .../read/`, `POST .../read-all/`, `DELETE .../<id>/` (*soft-delete* `is_dismissed=True`), dan `DELETE|POST .../clear/?scope=all|read`.
+* **Siklus Akun 3-Status & Profil**: `POST /api/auth/login/` mengembalikan HTTP `403` spesifik (`account_pending` vs `account_inactive`), ditambah `GET/PATCH /api/auth/profile/`, `POST /api/auth/change-password/`, serta `POST /api/owners/{owners|captains}/<id>/account-status/` dengan notifikasi email.
+* **Parameter Tanpa Pagination & Pra-Registrasi**: Dukungan `?all=true` pada `/api/regions/fishing-areas/`, `/api/owners/owners/`, dan `/api/owners/captains/` (plus `?account_status=`), serta `GET /api/ships/check-ship/` & `GET /api/ships/check-captain/`.
+*(Catatan pengujian lokal dengan SQLite: pastikan `DEBUG=True USE_SQLITE=True` aktif saat menjalankan `manage.py check` atau `manage.py test` apabila PostgreSQL lokal tidak berjalan dan `SECRET_KEY` produksi belum disetel).*
 
 ### C. Manajemen Kapal & Kuota AI (`/api/ships/`)
 * `GET /api/ships/ships/` — Daftar seluruh kapal (mendukung filter `owner_id`, `captain_id`, dan pencarian).
@@ -296,6 +310,11 @@ FishPro Backend mengimplementasikan arsitektur AI hibrida dua tahap (**Dual-Stag
 ### Ensemble 4-Metode Peramalan PNBP
 Diimplementasikan di `catches/infrastructure/pnbp_predictor.py` untuk menghasilkan angka prediksi PNBP yang robust:
 $$\text{PNBP}_{\text{final}} = 0.25 \times \text{Regresi} + 0.35 \times \text{Neural Network (MLP)} + 0.25 \times \text{NSGA-III} + 0.15 \times \text{ARIMA}$$
+
+### Prediktor Potensi Wilayah Penangkapan / WPP (Dual `RandomForestRegressor`)
+Diimplementasikan di `catches/infrastructure/wpp_potential_predictor.py` dan diorkestrasi oleh `WppPotentialService`:
+* Menggunakan **9 fitur lag & musiman** (`wpp_id`, `month_sin`, `month_cos`, `ships_lag_1`, `trips_lag_1`, `cpue_lag_1`, `trips_momentum`, `rolling_cpue_3m`, `avg_gt_lag_1`) untuk melatih dua model `RandomForestRegressor` secara terpisah (*trips* dan *CPUE*), lalu menggabungkannya ke skor komposit `0–100`: `0.5 * pop_score + 0.5 * cpue_score`.
+* Apabila sampel latih `< 6` (`MIN_TRAINING_SAMPLES = 6`), sistem otomatis beralih ke `historical_aggregation_fallback` agar seluruh 11 WPP NRI tetap terurut aman tanpa error *cold-start*. Rincian lengkap tersedia di [WPP_POTENTIAL_ML.md](documentation/features/WPP_POTENTIAL_ML.md).
 
 ---
 

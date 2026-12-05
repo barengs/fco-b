@@ -302,6 +302,19 @@ Menghitung rekomendasi kuota lestari berbasis deret waktu tangkapan historis (LS
 
 ---
 
+### E. Cek Registrasi Kapal & Lisensi Nahkoda (Pra-Registrasi)
+Digunakan pada form pendaftaran mandiri untuk memeriksa status nomor registrasi kapal atau nomor lisensi pelaut sebelum registrasi dikirim (`AllowAny`, dilindungi `ScopedRateThrottle` scope `ship_check`).
+
+- **Cek Kapal**: `GET /api/ships/check-ship/?registration_number=<no_registrasi>&role=owner|captain`
+- **Cek Lisensi Nahkoda**: `GET /api/ships/check-captain/?license_number=<no_lisensi>`
+- **Response (`200 OK`)**: Mengembalikan `exists` (`boolean`), `status` (`taken`, `unassigned`, `available`, atau `not_found`), `message`, serta objek ringkas `ship` atau `captain`.
+
+> **Aturan Validasi `ShipSerializer` (`POST/PUT/PATCH /api/ships/ships/`)**:
+> 1. Satu nahkoda hanya boleh ditugaskan pada **maksimal 1 kapal berstatus `active=true`** pada waktu bersamaan (pelanggaran mengembalikan `400 Bad Request` pada field `captain`).
+> 2. `year_built` harus berada pada rentang `1900` hingga tahun berjalan `+ 1` (`400 Bad Request` pada field `year_built`).
+
+---
+
 ## 4. Modul Terminal Timbangan Pintar IoT (`/api/iot/`)
 
 ### A. Mengirim Bobot Sensor Hardware (Dari Perangkat IoT)
@@ -600,3 +613,107 @@ Endpoint untuk mengunggah berkas data massal:
   "error_details": null
 }
 ```
+
+---
+
+## 9. Modul Prediksi Potensi WPP AI (`/api/dashboard/wpp-potential/`)
+
+Memprediksi potensi wilayah pengelolaan perikanan (seluruh 11 WPP NRI) menggunakan model ganda **`RandomForestRegressor`** untuk intensitas kunjungan (`trips`) dan produktivitas (`cpue`), lengkap dengan *cold-start fallback* (`historical_aggregation_fallback` jika sampel `< 6`).
+
+- **Metode**: `GET`
+- **URL**: `/api/dashboard/wpp-potential/`
+- **Autentikasi**: `Token` (Seluruh peran terautentikasi)
+
+#### Response Sukses (`200 OK`)
+```json
+{
+  "status": "success",
+  "prediction_method": "random_forest",
+  "training_samples": 8,
+  "feature_importances": {
+    "wpp_id": 0.08,
+    "month_sin": 0.05,
+    "month_cos": 0.04,
+    "ships_lag_1": 0.14,
+    "trips_lag_1": 0.18,
+    "cpue_lag_1": 0.21,
+    "trips_momentum": 0.12,
+    "rolling_cpue_3m": 0.11,
+    "avg_gt_lag_1": 0.07
+  },
+  "top_recommendation": {
+    "wpp_code": "571",
+    "wpp_name": "WPP 571",
+    "ocean": "Selat Malaka dan Laut Andaman",
+    "score": 94.5,
+    "level": "Sangat Tinggi",
+    "status_color": "emerald",
+    "dominant_species": "Tuna Sirip Kuning",
+    "peak_months": "Mei",
+    "estimated_monthly_tonnage": 14.2,
+    "quota_utilization_pct": 60.0,
+    "recommendation_reason": "...",
+    "prediction_method": "random_forest",
+    "active_ships_count": 6,
+    "trips_count": 12,
+    "predicted_cpue_kg": 1850.0
+  },
+  "rankings": []
+}
+```
+*(Detail algoritma lengkap tersedia di [WPP_POTENTIAL_ML.md](../features/WPP_POTENTIAL_ML.md)).*
+
+---
+
+## 10. Modul Notifikasi Real-Time & Live Alerts (`/api/notifications/`)
+
+Seluruh endpoint mewajibkan autentikasi `Token` dan otomatis menyaring data milik pengguna yang sedang login (`is_dismissed=False`).
+
+| Metode | URL | Deskripsi | Query / Body |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/notifications/` | Ambil notifikasi & sinkronisasi *live alerts* (`sync_live_alerts_for_user`) | Query opsional: `?unread_only=true`, `?search=...`, `?limit=50` |
+| `POST` | `/api/notifications/<id>/read/` | Tandai satu notifikasi telah dibaca | — |
+| `POST` | `/api/notifications/read-all/` | Tandai semua notifikasi pengguna telah dibaca | — |
+| `DELETE` | `/api/notifications/<id>/` | *Soft-delete* / dismiss satu notifikasi (`is_dismissed=True`, anti muncul ulang) | — |
+| `DELETE` / `POST` | `/api/notifications/clear/` | Bersihkan notifikasi pengguna | Query opsional: `?scope=all` (default) atau `?scope=read` |
+
+#### Contoh Response Daftar Notifikasi (`200 OK`)
+```json
+{
+  "status": "success",
+  "unread_count": 1,
+  "results": [
+    {
+      "id": 15,
+      "title": "Tangkapan baru masuk",
+      "message": "KM Bintang Laut baru bongkar 420 kg Tuna Sirip Kuning.",
+      "category": "catch",
+      "severity": "success",
+      "action_url": "/owner/fleet",
+      "is_read": false,
+      "read_at": null,
+      "created_at": "2026-12-01T08:30:00Z",
+      "metadata": { "ship_id": 1, "catch_id": 42 }
+    }
+  ]
+}
+```
+
+---
+
+## 11. Siklus Hidup Akun 3-Status, Profil & Manajemen Akun (`/api/auth/` & `/api/owners/`)
+
+| Metode | URL | Autentikasi | Keterangan |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/auth/login/` | `AllowAny` | Login pengguna. Akun berstatus tidak aktif mengembalikan `403 Forbidden` dengan `error_code`: `account_pending` (`account_status: "pending"`) atau `account_inactive` (`account_status: "inactive"`). |
+| `GET` / `PATCH` | `/api/auth/profile/` | `Token` | Ambil atau perbarui profil mandiri pengguna sesuai perannya (`full_name`, `email`, `phone`, `department`, `position`, `owner_type`, `address`, `contact_info`, `years_of_experience`). |
+| `POST` | `/api/auth/change-password/` | `Token` | Ganti kata sandi pengguna aktif (`current_password`, `new_password`, `confirm_password`). |
+| `GET` | `/api/owners/owners/` & `/api/owners/captains/` | `Token` | Mendukung parameter `?all=true` (tanpa pagination untuk dropdown) dan `?account_status=pending\|active\|inactive`. |
+| `POST` | `/api/owners/owners/<id>/account-status/` & `/api/owners/captains/<id>/account-status/` | `Token` (SuperAdmin) | Mengaktifkan atau menonaktifkan akun (`{"is_active": true\|false, "reason": "..."}`), memicu email notifikasi dan mengembalikan `email_sent`. |
+
+---
+
+## 12. Modul Wilayah Penangkapan / WPPNRI (`/api/regions/fishing-areas/`)
+
+- **Daftar Wilayah**: `GET /api/regions/fishing-areas/` (terpaginasi) atau `GET /api/regions/fishing-areas/?all=true` untuk memuat array penuh seluruh 11 WPP NRI tanpa pagination.
+- **Manajemen Data**: `POST`, `PUT`, `PATCH`, `DELETE` serta `POST /api/regions/fishing-areas/import_areas/` dibatasi untuk peran `admin`, `superadmin`, `regulator`, staf, atau superuser.

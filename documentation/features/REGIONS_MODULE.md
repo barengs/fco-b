@@ -105,3 +105,15 @@ Area Penangkapan Timur,APT-003,Wilayah penangkapan ikan di bagian timur perairan
 - **Excel**: Microsoft Excel format (.xlsx files)
 
 Both formats are supported for both template download and import functionality.
+
+---
+
+## Pembaruan Query & Hak Akses Endpoint (`/api/regions/fishing-areas/`)
+
+### 1. Mode Daftar Lengkap Tanpa Pagination (`?all=true`)
+- **Endpoint**: `GET /api/regions/fishing-areas/?all=true`
+- **Perilaku**: Melewati pagination standar DRF dan mengembalikan array penuh seluruh entri `FishingArea` (11 WPP NRI) yang dibutuhkan oleh komponen dropdown seleksi wilayah maupun pemetaan/analitik potensi WPP di frontend dan mobile.
+
+### 2. Pembatasan Hak Akses Penulisan (`IsAdminOrRegulatorOrReadOnly`)
+- Permintaan baca (`GET`, `HEAD`, `OPTIONS`) tetap dapat diakses untuk keperluan referensi zona wilayah.
+- Permintaan perubahan data (`POST`, `PUT`, `PATCH`, `DELETE`, serta `import_areas`) hanya diizinkan bagi pengguna terautentikasi dengan peran `admin`, `superadmin`, `regulator`, status `is_staff`, atau `is_superuser`.
