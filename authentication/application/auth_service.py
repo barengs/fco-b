@@ -471,6 +471,78 @@ class AuthApplicationService:
         else:
             return self._build_default_profile(user)
 
+    def update_user_profile(self, user, data: Dict[str, Any]) -> Dict[str, Any]:
+        """Update the authenticated user's role-specific profile safely."""
+        role = getattr(user, 'role', 'user')
+        if getattr(user, 'is_superuser', False) and role not in ('superadmin', 'admin', 'regulator', 'owner', 'captain'):
+            role = 'superadmin'
+
+        with transaction.atomic():
+            if 'email' in data:
+                user.email = (data.get('email') or '').strip()
+                user.save(update_fields=['email'])
+
+            if role in ('superadmin', 'admin', 'regulator'):
+                from admin_module.models import AdminProfile
+
+                admin_profile, _ = AdminProfile.objects.get_or_create(user=user)
+                updated_fields = []
+                for field in ('full_name', 'email', 'phone', 'department', 'position'):
+                    if field in data:
+                        setattr(admin_profile, field, (data.get(field) or '').strip())
+                        updated_fields.append(field)
+                if updated_fields:
+                    admin_profile.save(update_fields=updated_fields)
+
+            elif role == 'owner' and getattr(user, 'owner', None):
+                owner = user.owner
+                updated_fields = []
+                for field in ('full_name', 'email', 'phone', 'owner_type', 'address', 'contact_info'):
+                    if field in data:
+                        val = data.get(field)
+                        setattr(owner, field, val.strip() if isinstance(val, str) else val)
+                        updated_fields.append(field)
+                if updated_fields:
+                    owner.save(update_fields=updated_fields)
+
+            elif role == 'captain' and getattr(user, 'captain', None):
+                captain = user.captain
+                updated_fields = []
+                for field in ('full_name', 'email', 'phone', 'address', 'contact_info', 'years_of_experience'):
+                    if field in data:
+                        val = data.get(field)
+                        setattr(captain, field, val.strip() if isinstance(val, str) else val)
+                        updated_fields.append(field)
+                if updated_fields:
+                    captain.save(update_fields=updated_fields)
+
+            else:
+                if 'full_name' in data:
+                    parts = (data.get('full_name') or '').strip().split(None, 1)
+                    user.first_name = parts[0] if parts else ''
+                    user.last_name = parts[1] if len(parts) > 1 else ''
+                    user.save(update_fields=['first_name', 'last_name'])
+
+        user.refresh_from_db()
+        return self.get_user_profile(user) or self._build_default_profile(user)
+
+    def change_password(
+        self,
+        user,
+        current_password: str,
+        new_password: str,
+    ) -> Tuple[bool, str]:
+        """Verify current password and update to a new password for the authenticated user."""
+        if not user.check_password(current_password):
+            return False, 'Kata sandi saat ini belum sesuai.'
+
+        if current_password == new_password:
+            return False, 'Kata sandi baru tidak boleh sama dengan kata sandi saat ini.'
+
+        user.set_password(new_password)
+        user.save(update_fields=['password'])
+        return True, 'Kata sandi berhasil diperbarui.'
+
     def _create_user_profile(self, user, role: str, full_name: str, **kwargs) -> Tuple[Any, bool]:
         """Link to an existing pre-registered profile or create a new one.
         Returns (profile, pending_verification).
@@ -685,26 +757,33 @@ class AuthApplicationService:
         return {
             'type': 'captain',
             'name': profile.full_name if profile else user.username,
+            'full_name': profile.full_name if profile else user.username,
             'license_number': profile.license_number if profile else '',
-            'email': profile.email if profile else '',
-            'phone': profile.phone if profile else '',
-            'address': profile.address if profile else '',
-            'years_of_experience': profile.years_of_experience if profile else 0,
+            'contact_info': (profile.contact_info or '') if profile else '',
+            'email': (profile.email or user.email or '') if profile else (user.email or ''),
+            'phone': (profile.phone or '') if profile else '',
+            'address': (profile.address or '') if profile else '',
+            'years_of_experience': (profile.years_of_experience or 0) if profile else 0,
         }
 
     def _build_owner_profile(self, user) -> dict:
         profile = getattr(user, 'owner', None)
         return {
+            'id': profile.id if profile else None,
+            'owner_id': profile.id if profile else None,
             'type': 'owner',
             'name': profile.full_name if profile else user.username,
+            'full_name': profile.full_name if profile else user.username,
             'owner_type': profile.owner_type if profile else '',
-            'email': profile.email if profile else '',
-            'phone': profile.phone if profile else '',
-            'address': profile.address if profile else '',
+            'contact_info': (profile.contact_info or '') if profile else '',
+            'email': (profile.email or user.email or '') if profile else (user.email or ''),
+            'phone': (profile.phone or '') if profile else '',
+            'address': (profile.address or '') if profile else '',
         }
 
     def _build_default_profile(self, user) -> dict:
         return {
             'type': 'user',
             'full_name': f"{user.first_name} {user.last_name}".strip() or user.username,
+            'email': user.email or '',
         }

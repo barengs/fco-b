@@ -19,6 +19,8 @@ from .serializers import (
     PasswordResetRequestSerializer,
     PasswordResetVerifySerializer,
     PasswordResetConfirmSerializer,
+    ProfileUpdateSerializer,
+    ChangePasswordSerializer,
 )
 
 
@@ -324,3 +326,77 @@ class AuthViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['post'], url_path='reset-password')
     def reset_password(self, request):
         return self.reset_password_confirm(request)
+
+    @extend_schema(
+        tags=['Authentication'],
+        summary='Profil Pengguna Aktif',
+        description='Mengambil atau memperbarui data profil pengguna yang sedang login sesuai perannya.',
+        request=ProfileUpdateSerializer,
+    )
+    @action(
+        detail=False,
+        methods=['get', 'patch'],
+        url_path='profile',
+        permission_classes=[permissions.IsAuthenticated],
+    )
+    def profile(self, request):
+        if request.method == 'GET':
+            profile_data = self.auth_service.get_user_profile(request.user)
+            return Response(
+                {
+                    'status': 'success',
+                    'user_id': request.user.pk,
+                    'username': request.user.username,
+                    'email': request.user.email or '',
+                    'role': getattr(request.user, 'role', 'owner'),
+                    'profile': profile_data,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        serializer = ProfileUpdateSerializer(data=request.data, partial=True)
+        if not serializer.is_valid():
+            return Response({'error': serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
+
+        updated_profile = self.auth_service.update_user_profile(
+            request.user, serializer.validated_data
+        )
+        return Response(
+            {
+                'status': 'success',
+                'message': 'Profil berhasil diperbarui.',
+                'user_id': request.user.pk,
+                'username': request.user.username,
+                'email': request.user.email or '',
+                'role': getattr(request.user, 'role', 'owner'),
+                'profile': updated_profile,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @extend_schema(
+        tags=['Authentication'],
+        summary='Ganti Kata Sandi',
+        description='Mengubah kata sandi akun yang sedang login dengan verifikasi kata sandi lama.',
+        request=ChangePasswordSerializer,
+    )
+    @action(
+        detail=False,
+        methods=['post'],
+        url_path='change-password',
+        permission_classes=[permissions.IsAuthenticated],
+    )
+    def change_password(self, request):
+        serializer = ChangePasswordSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response({'error': serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
+
+        ok, message = self.auth_service.change_password(
+            request.user,
+            current_password=serializer.validated_data['current_password'],
+            new_password=serializer.validated_data['new_password'],
+        )
+        if not ok:
+            return Response({'error': message}, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response({'status': 'success', 'message': message}, status=status.HTTP_200_OK)

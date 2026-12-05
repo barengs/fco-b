@@ -223,3 +223,52 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
         if attrs.get('new_password') != attrs.get('confirm_password'):
             raise serializers.ValidationError({"confirm_password": "Konfirmasi kata sandi tidak cocok."})
         return attrs
+
+
+class ProfileUpdateSerializer(serializers.Serializer):
+    """Serializer for updating the authenticated user's own profile."""
+
+    full_name = serializers.CharField(max_length=200, required=False, allow_blank=False)
+    email = serializers.EmailField(required=False, allow_blank=True)
+    phone = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    department = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    position = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    owner_type = serializers.ChoiceField(
+        choices=[('individual', 'Perorangan'), ('company', 'Perusahaan')],
+        required=False,
+    )
+    address = serializers.CharField(required=False, allow_blank=True)
+    contact_info = serializers.CharField(required=False, allow_blank=True)
+    years_of_experience = serializers.IntegerField(min_value=0, max_value=80, required=False)
+
+
+class ChangePasswordSerializer(serializers.Serializer):
+    """Serializer for changing the authenticated user's password."""
+
+    current_password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        error_messages={'required': 'Kata sandi saat ini wajib diisi.'},
+    )
+    new_password = serializers.CharField(
+        write_only=True,
+        min_length=8,
+        trim_whitespace=False,
+        error_messages={
+            'required': 'Kata sandi baru wajib diisi.',
+            'min_length': 'Kata sandi baru minimal 8 karakter.',
+        },
+    )
+    confirm_password = serializers.CharField(
+        write_only=True,
+        min_length=8,
+        trim_whitespace=False,
+        error_messages={'required': 'Konfirmasi kata sandi wajib diisi.'},
+    )
+
+    def validate(self, attrs):
+        if attrs.get('new_password') != attrs.get('confirm_password'):
+            raise serializers.ValidationError(
+                {'confirm_password': 'Konfirmasi kata sandi belum cocok.'}
+            )
+        return attrs

@@ -1,0 +1,130 @@
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from owners.models import Captain, CustomUser, Owner
+
+
+class ProfileAndPasswordSelfServiceTests(TestCase):
+    def setUp(self):
+        self.owner_profile = Owner.objects.create(
+            full_name="PT Bahari Mandiri",
+            owner_type="company",
+            email="owner@bahari.id",
+            phone="08123456789",
+            address="Jl. Dermaga No. 1",
+        )
+        self.owner_user = CustomUser.objects.create_user(
+            username="owner_bahari",
+            email="owner@bahari.id",
+            password="OldPassword123!",
+            role="owner",
+            owner=self.owner_profile,
+        )
+
+        self.captain_user = CustomUser.objects.create_user(
+            username="kapten_agus",
+            email="agus@bahari.id",
+            password="OldPassword123!",
+            role="captain",
+        )
+        self.captain_profile = Captain.objects.create(
+            full_name="Agus Santoso",
+            license_number="SIKPI-889",
+            owner=self.owner_profile,
+            user=self.captain_user,
+            years_of_experience=5,
+        )
+
+        self.superadmin_user = CustomUser.objects.create_user(
+            username="super_admin",
+            email="admin@fishpro.id",
+            password="OldPassword123!",
+            role="superadmin",
+            is_superuser=True,
+        )
+
+    def test_owner_can_get_and_update_profile(self):
+        client = APIClient()
+        client.force_authenticate(user=self.owner_user)
+
+        get_res = client.get("/api/auth/profile/")
+        self.assertEqual(get_res.status_code, 200)
+        self.assertEqual(get_res.data["profile"]["owner_type"], "company")
+        self.assertEqual(get_res.data["profile"]["address"], "Jl. Dermaga No. 1")
+
+        patch_res = client.patch(
+            "/api/auth/profile/",
+            {
+                "full_name": "PT Bahari Nusantara",
+                "owner_type": "individual",
+                "phone": "0899999999",
+                "address": "Pelabuhan Benoa",
+                "contact_info": "WhatsApp aktif",
+            },
+            format="json",
+        )
+        self.assertEqual(patch_res.status_code, 200)
+        self.assertEqual(patch_res.data["profile"]["full_name"], "PT Bahari Nusantara")
+        self.assertEqual(patch_res.data["profile"]["owner_type"], "individual")
+        self.assertEqual(patch_res.data["profile"]["address"], "Pelabuhan Benoa")
+        self.assertEqual(patch_res.data["profile"]["contact_info"], "WhatsApp aktif")
+
+    def test_captain_and_superadmin_can_update_role_fields(self):
+        cap_client = APIClient()
+        cap_client.force_authenticate(user=self.captain_user)
+        cap_res = cap_client.patch(
+            "/api/auth/profile/",
+            {
+                "years_of_experience": 9,
+                "address": "Muara Baru",
+                "phone": "08111222333",
+            },
+            format="json",
+        )
+        self.assertEqual(cap_res.status_code, 200)
+        self.assertEqual(cap_res.data["profile"]["years_of_experience"], 9)
+        self.assertEqual(cap_res.data["profile"]["address"], "Muara Baru")
+
+        adm_client = APIClient()
+        adm_client.force_authenticate(user=self.superadmin_user)
+        adm_res = adm_client.patch(
+            "/api/auth/profile/",
+            {
+                "full_name": "Makdum Admin",
+                "department": "Tata Kelola Data",
+                "position": "Koordinator Sistem",
+            },
+            format="json",
+        )
+        self.assertEqual(adm_res.status_code, 200)
+        self.assertEqual(adm_res.data["profile"]["full_name"], "Makdum Admin")
+        self.assertEqual(adm_res.data["profile"]["department"], "Tata Kelola Data")
+        self.assertEqual(adm_res.data["profile"]["position"], "Koordinator Sistem")
+
+    def test_change_password_validates_current_and_updates(self):
+        client = APIClient()
+        client.force_authenticate(user=self.owner_user)
+
+        wrong_res = client.post(
+            "/api/auth/change-password/",
+            {
+                "current_password": "WrongPassword!",
+                "new_password": "NewPassword123!",
+                "confirm_password": "NewPassword123!",
+            },
+            format="json",
+        )
+        self.assertEqual(wrong_res.status_code, 400)
+
+        ok_res = client.post(
+            "/api/auth/change-password/",
+            {
+                "current_password": "OldPassword123!",
+                "new_password": "NewPassword123!",
+                "confirm_password": "NewPassword123!",
+            },
+            format="json",
+        )
+        self.assertEqual(ok_res.status_code, 200)
+        self.owner_user.refresh_from_db()
+        self.assertTrue(self.owner_user.check_password("NewPassword123!"))
