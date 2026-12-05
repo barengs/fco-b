@@ -710,6 +710,8 @@ Seluruh endpoint mewajibkan autentikasi `Token` dan otomatis menyaring data mili
 | `POST` | `/api/auth/change-password/` | `Token` | Ganti kata sandi pengguna aktif (`current_password`, `new_password`, `confirm_password`). |
 | `GET` | `/api/owners/owners/` & `/api/owners/captains/` | `Token` | Mendukung parameter `?all=true` (tanpa pagination untuk dropdown) dan `?account_status=pending\|active\|inactive`. |
 | `POST` | `/api/owners/owners/<id>/account-status/` & `/api/owners/captains/<id>/account-status/` | `Token` (SuperAdmin) | Mengaktifkan atau menonaktifkan akun (`{"is_active": true\|false, "reason": "..."}`), memicu email notifikasi dan mengembalikan `email_sent`. |
+| `GET` | `/api/admin/admin-users/pending-accounts/` | `Token` (SuperAdmin) | Daftar akun `owner` & `captain` beserta `account_status` (`active`, `pending`, `inactive`; mendukung `?all=true\|false`). |
+| `POST` | `/api/admin/admin-users/<id>/set-active/` | `Token` (SuperAdmin) | Mengaktifkan atau menonaktifkan akun pengguna (`{"is_active": true\|false, "reason": "..."}`), mereset `is_pending_verification`, mencabut token jika nonaktif, dan mengirim email. |
 
 ---
 

@@ -163,8 +163,9 @@ print(response.json())
 
 ## Catatan Penting
 
-1. **Autentikasi**: Endpoint impor memerlukan autentikasi pengguna
-2. **Format File**: Mendukung file CSV dan Excel (.xlsx)
-3. **Unik berdasarkan Kode**: Wilayah dengan kode yang sama akan dianggap sebagai entitas yang sama
-4. **Validasi Data**: API melakukan validasi data sebelum menyimpan
-5. **Penanganan Duplikat**: Jika kode sudah ada, data akan diperbarui bukan dibuat baru
+1. **Autentikasi & Hak Akses**: Endpoint penulisan dan impor (`POST`, `PUT`, `PATCH`, `DELETE`, `import_areas`) dibatasi oleh `IsAdminOrRegulatorOrReadOnly` (peran `admin`, `superadmin`, `regulator`, staf, atau superuser).
+2. **Daftar Lengkap Tanpa Pagination**: Gunakan `GET /api/regions/fishing-areas/?all=true` untuk memverifikasi seluruh wilayah WPP NRI setelah impor tanpa terpotong pagination.
+3. **Format File**: Mendukung file CSV dan Excel (.xlsx)
+4. **Unik berdasarkan Kode**: Wilayah dengan kode yang sama akan dianggap sebagai entitas yang sama
+5. **Validasi Data**: API melakukan validasi data sebelum menyimpan
+6. **Penanganan Duplikat**: Jika kode sudah ada, data akan diperbarui bukan dibuat baru

@@ -115,8 +115,9 @@ curl -X POST http://localhost:8000/api/ships/ships/import_ships/ \
 The import endpoint will return appropriate HTTP status codes:
 
 - `200 OK`: Import completed successfully
-- `400 Bad Request`: Invalid CSV data or missing required parameters
-- `403 Forbidden`: Authentication required
+- `400 Bad Request`: Invalid CSV data, missing parameters, or file size exceeds `10 MB`
+- `401 Unauthorized`: Authentication required
+- `403 Forbidden`: `clear_existing=true` attempted by non-administrator
 
 Error details will be included in the response body when applicable.
 
@@ -125,8 +126,8 @@ Error details will be included in the response body when applicable.
 1. `name`, `registration_number`, and `owner_name` are required
 2. `registration_number` must be unique
 3. `owner_name` must match an existing owner
-4. `captain_name` must match an existing captain if provided
+4. `captain_name` must match an existing captain if provided (active ships created via `ShipSerializer` allow at most 1 active ship per captain)
 5. `length`, `width`, `gross_tonnage` must be valid numeric values if provided
-6. `year_built` must be a valid integer if provided
+6. `year_built` must be a valid integer if provided (API creation/update enforces `1900` to current year `+ 1`)
 7. `active` must be a valid boolean value (true/false, 1/0, yes/no, y/n) if provided
 8. All ships will be validated according to the Ship model constraints

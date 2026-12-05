@@ -1224,6 +1224,60 @@ Authorization: Token <your_auth_token>
 ]
 ```
 
+### 13. NOTIFIKASI REAL-TIME & LIVE ALERTS (`/api/notifications/`)
+
+#### 13.1 Ambil Daftar Notifikasi & Sinkronisasi Live Alerts
+**Endpoint:** `GET /api/notifications/?unread_only=true&search=Tuna&limit=50`
+**Headers:** `Authorization: Token {{auth_token}}`
+**Response Success (200):**
+```json
+{
+    "status": "success",
+    "unread_count": 1,
+    "results": [
+        {
+            "id": 15,
+            "title": "Tangkapan baru masuk",
+            "message": "KM Bintang Laut baru bongkar 420 kg Tuna Sirip Kuning.",
+            "category": "catch",
+            "severity": "success",
+            "action_url": "/owner/fleet",
+            "is_read": false,
+            "read_at": null,
+            "created_at": "2026-12-01T08:30:00Z",
+            "metadata": { "ship_id": 1, "catch_id": 42 }
+        }
+    ]
+}
+```
+
+#### 13.2 Tandai Dibaca, Dismiss (*Soft-Delete*) & Bersihkan
+- **Tandai satu dibaca**: `POST /api/notifications/{{notif_id}}/read/` -> `{"status": "success", "unread_count": 0}`
+- **Tandai semua dibaca**: `POST /api/notifications/read-all/` -> `{"status": "success", "unread_count": 0}`
+- **Hapus / dismiss satu**: `DELETE /api/notifications/{{notif_id}}/` -> `is_dismissed=True` (tidak muncul ulang saat live sync)
+- **Bersihkan semua / yang terbaca**: `DELETE /api/notifications/clear/?scope=all` (atau `?scope=read`) -> `{"status": "success", "cleared_count": 1, "unread_count": 0}`
+
+### 14. PREDIKSI POTENSI ZONA WPP AI (`/api/dashboard/wpp-potential/`)
+
+**Endpoint:** `GET /api/dashboard/wpp-potential/`
+**Headers:** `Authorization: Token {{auth_token}}`
+**Response Success (200):**
+Mengembalikan `prediction_method` (`"random_forest"` saat sampel latih `>= 6`, atau `"historical_aggregation_fallback"` saat *cold-start*), `training_samples`, `feature_importances`, `top_recommendation`, dan array `rankings` berisi skor komposit `0–100` seluruh WPP NRI.
+
+### 15. PROFIL, GANTI PASSWORD, VERIFIKASI AKUN (3-STATUS) & DROPDOWN `?all=true`
+
+- **Profil Pengguna**: `GET /api/auth/profile/` dan `PATCH /api/auth/profile/` (`full_name`, `email`, `phone`, `department`, `position`, `owner_type`, `address`, `contact_info`, `years_of_experience`)
+- **Ganti Kata Sandi**: `POST /api/auth/change-password/` dengan body `{"current_password", "new_password", "confirm_password"}`
+- **Daftar Akun Pending (SuperAdmin)**: `GET /api/admin/admin-users/pending-accounts/?all=true`
+- **Aktivasi / Nonaktifkan Akun (SuperAdmin)**:
+  - `POST /api/admin/admin-users/{{user_id}}/set-active/` -> `{"is_active": true, "reason": "Terverifikasi"}`
+  - `POST /api/owners/owners/{{owner_id}}/account-status/` dan `POST /api/owners/captains/{{captain_id}}/account-status/`
+- **Dropdown Lengkap Tanpa Pagination (`?all=true`) & Pra-Registrasi**:
+  - `GET /api/regions/fishing-areas/?all=true`
+  - `GET /api/owners/owners/?all=true&account_status=pending`
+  - `GET /api/owners/captains/?all=true&account_status=active`
+  - `GET /api/ships/check-captain/?license_number=SIKPI-001`
+
 ## Error Handling
 
 ### Common Error Responses
@@ -1251,6 +1305,7 @@ Authorization: Token <your_auth_token>
     "detail": "You do not have permission to perform this action."
 }
 ```
+*(Untuk `POST /api/auth/login/` pada akun belum aktif, respons 403 menyertakan `error_code`: `"account_pending"` untuk status **Diproses**, atau `"account_inactive"` untuk status **Nonaktif**).*
 
 #### 404 Not Found
 ```json
@@ -1273,19 +1328,20 @@ Authorization: Token <your_auth_token>
 3. **Environment Variables**: Gunakan Postman environment untuk menyimpan base URL dan token
 4. **Data Cleanup**: Gunakan parameter `clear_existing=true` saat import untuk membersihkan data test
 5. **Error Testing**: Test juga skenario error dengan data yang tidak valid
-6. **Pagination**: Untuk endpoint list, test juga dengan parameter pagination jika tersedia
+6. **Pagination**: Untuk endpoint list (`fishing-areas`, `owners`, `captains`), uji juga query `?all=true` tanpa pagination jika tersedia
 
 ## Collection Postman
 
 Untuk kemudahan, buat collection Postman dengan folder-folder berikut:
-- 01_Authentication (Register, Login, Refresh)
-- 02_Ships_Management (CRUD, Import, Check)
+- 01_Authentication (Register, Login 3-Status, Profile, Change Password, Refresh)
+- 02_Ships_Management (CRUD, Import, Check Ship, Check Captain)
 - 03_Fish_Species (CRUD, Import)
-- 04_Fishing_Areas (CRUD, Import)
+- 04_Fishing_Areas (CRUD, All Dropdown, Import)
 - 05_Fish_Catches (CRUD, Combined)
-- 06_AI_ML_Features (Predictions, Recommendations)
+- 06_AI_ML_Features (Quota Predictions, WPP Potential ML, Recommendations)
 - 07_Blockchain (Status, Transactions, Blocks)
-- 08_Admin_Management (Roles, Users, Permissions)
-- 09_Reports_Analytics (Filters, Statistics)
+- 08_Admin_Management (Roles, Users, Pending Accounts, Set Active / Account Status, Permissions)
+- 09_Notifications (List & Live Sync, Search, Mark Read, Dismiss, Clear)
+- 10_Reports_Analytics (Dashboards, Filters, Statistics)
 
 Setiap folder berisi request yang sesuai dengan urutan testing yang optimal.

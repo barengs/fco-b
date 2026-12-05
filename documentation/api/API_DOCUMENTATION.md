@@ -1,6 +1,6 @@
 # Sistem Manajemen Tangkapan Ikan FCO - Dokumentasi API
 
-> **Panduan Lengkap Format Request & Response**: Silakan baca berkas utama [DOKUMENTASI_API.md](../DOKUMENTASI_API.md) untuk detail payload JSON, status kode, dan respon Bahasa Indonesia per endpoint.
+> **Panduan Lengkap Format Request & Response**: Silakan baca berkas utama [DOKUMENTASI_API.md](DOKUMENTASI_API.md) untuk detail payload JSON, status kode, dan respon Bahasa Indonesia per endpoint.
 
 ## Gambaran Umum
 
@@ -47,26 +47,28 @@ API menggunakan sistem autentikasi bawaan Django. Beberapa endpoint dilindungi d
 
 #### Pemilik
 
-- `GET /owners/owners/` - Daftar semua pemilik
-- `POST /owners/owners/` - Buat pemilik baru
+- `GET /owners/owners/` - Daftar semua pemilik (mendukung `?all=true` tanpa pagination dan `?account_status=pending|active|inactive`)
+- `POST /owners/owners/` - Buat pemilik baru (SuperAdmin dapat menyertakan field `create_account`, `account_username`, `account_password`, `account_email`, `account_status`)
 - `GET /owners/owners/{id}/` - Ambil pemilik tertentu
 - `PUT /owners/owners/{id}/` - Perbarui pemilik
 - `PATCH /owners/owners/{id}/` - Perbarui sebagian pemilik
 - `DELETE /owners/owners/{id}/` - Hapus pemilik
+- `POST /owners/owners/{id}/account-status/` - Aktivasi/nonaktifkan akun owner terkait beserta pengiriman email (khusus SuperAdmin)
 
 #### Nahkoda
 
-- `GET /owners/captains/` - Daftar semua nahkoda
+- `GET /owners/captains/` - Daftar semua nahkoda (mendukung `?all=true` tanpa pagination dan `?account_status=pending|active|inactive`)
 - `POST /owners/captains/` - Buat nahkoda baru
 - `GET /owners/captains/{id}/` - Ambil nahkoda tertentu
 - `PUT /owners/captains/{id}/` - Perbarui nahkoda
 - `PATCH /owners/captains/{id}/` - Perbarui sebagian nahkoda
 - `DELETE /owners/captains/{id}/` - Hapus nahkoda
+- `POST /owners/captains/{id}/account-status/` - Aktivasi/nonaktifkan akun nahkoda terkait beserta pengiriman email (khusus SuperAdmin)
 - `POST /owners/captains/login/` - Login nahkoda menggunakan nomor registrasi kapal
 
 ### 3. Modul Ships (Kapal)
 
-Mengelola kapal penangkap ikan dan atributnya
+Mengelola kapal penangkap ikan dan atributnya (`ShipSerializer` memvalidasi maksimal 1 kapal aktif per nahkoda dan rentang `year_built` antara `1900` hingga tahun berjalan `+ 1`).
 
 Endpoint:
 
@@ -77,7 +79,8 @@ Endpoint:
 - `PATCH /ships/ships/{id}/` - Perbarui sebagian kapal
 - `DELETE /ships/ships/{id}/` - Hapus kapal
 - `GET /ships/ships/{id}/catch_reports/` - Dapatkan semua laporan tangkapan untuk kapal tertentu
-- `GET /ships/check-ship/?registration_number={nomor}` - Periksa apakah nomor registrasi kapal terdaftar
+- `GET /ships/check-ship/?registration_number={nomor}&role={owner|captain}` - Periksa status pendaftaran kapal (`taken`, `unassigned`, `not_found`)
+- `GET /ships/check-captain/?license_number={lisensi}` - Periksa status akun & lisensi nahkoda (`taken`, `unassigned`, `available`)
 - `POST /ships/ships/import_ships/` - Impor kapal dari CSV
 
 ### 4. Modul Catches (Tangkapan)
@@ -111,21 +114,22 @@ Management Command untuk Import Data:
 
 ### 5. Modul Regions (Wilayah)
 
-Mengelola area dan lokasi penangkapan
+Mengelola area dan lokasi penangkapan (akses baca terbuka sesuai aturan endpoint, sedangkan perubahan data dibatasi oleh `IsAdminOrRegulatorOrReadOnly`)
 
 Endpoint:
 
-- `GET /regions/fishing-areas/` - Daftar semua area penangkapan
+- `GET /regions/fishing-areas/` - Daftar area penangkapan (tambahkan `?all=true` untuk mengambil seluruh 11 WPP NRI tanpa pagination)
 - `POST /regions/fishing-areas/` - Buat area penangkapan baru
 - `GET /regions/fishing-areas/{id}/` - Ambil area penangkapan tertentu
 - `PUT /regions/fishing-areas/{id}/` - Perbarui area penangkapan
 - `PATCH /regions/fishing-areas/{id}/` - Perbarui sebagian area penangkapan
 - `DELETE /regions/fishing-areas/{id}/` - Hapus area penangkapan
-- `POST /regions/fishing-areas/import_areas/` - Impor area penangkapan dari CSV
+- `GET /regions/fishing-areas/download_template/` - Download template CSV/Excel WPP NRI
+- `POST /regions/fishing-areas/import_areas/` - Impor area penangkapan dari CSV/Excel
 
 ### 6. Modul Admin (Administrasi)
 
-Mengelola peran pengguna, hak akses, dan menu sistem untuk administrator KKP
+Mengelola peran pengguna, hak akses, menu sistem, serta verifikasi akun untuk administrator dan Super Administrator KKP
 
 Endpoint:
 
@@ -144,6 +148,36 @@ Endpoint:
 
 - `GET /admin/role-menus/` - Daftar semua penugasan menu peran
 - `POST /admin/role-menus/assign_menu/` - Menugaskan menu kepada peran
+
+- `GET /admin/admin-users/` - Daftar semua pengguna admin/superadmin
+- `POST /admin/admin-users/register/` - Daftarkan akun admin baru
+- `POST /admin/admin-users/register_regulator/` - Daftarkan akun regulator baru
+- `GET /admin/admin-users/pending-accounts/` - Daftar akun `owner` & `captain` beserta `account_status` (`active`, `pending`, `inactive`; mendukung `?all=true|false`, khusus `IsSuperAdminRole`)
+- `POST /admin/admin-users/{id}/set-active/` - Aktivasi/nonaktifkan akun beserta reset `is_pending_verification`, pencabutan token, dan email notifikasi (khusus `IsSuperAdminRole`)
+
+### 7. Modul Authentication (`/auth/`)
+
+- `POST /auth/register/` - Pendaftaran mandiri (`owner` / `captain`), membuat akun dalam status menunggu verifikasi (`Diproses`)
+- `POST /auth/login/` - Login token; akun tidak aktif mengembalikan `403` terstruktur (`error_code`: `account_pending` atau `account_inactive`)
+- `GET /auth/profile/` - Ambil profil pengguna terautentikasi
+- `PATCH /auth/profile/` - Perbarui profil mandiri pengguna
+- `POST /auth/change-password/` - Ubah kata sandi pengguna aktif
+
+### 8. Modul Dashboard & Prediksi Potensi WPP AI (`/dashboard/`)
+
+- `GET /dashboard/admin/` - Agregasi dashboard nasional (Admin/Superadmin)
+- `GET /dashboard/regulator/` - Radar kepatuhan armada & IoT (Regulator/Admin)
+- `GET /dashboard/owner/` - Ringkasan armada & PNBP pemilik kapal
+- `GET /dashboard/captain/` - Kuota kapal & riwayat tangkapan nahkoda
+- `GET /dashboard/wpp-potential/` - Peringkat dan rekomendasi 11 WPP NRI berbasis model ganda `RandomForestRegressor` (`WppPotentialPredictor`, dengan *cold-start fallback* `historical_aggregation_fallback` jika sampel `< 6`)
+
+### 9. Modul Notifications (`/notifications/`)
+
+- `GET /notifications/` - Ambil notifikasi pengguna & sinkronisasi *live alerts* (`?unread_only=true`, `?search=<query>`, `?limit=50`)
+- `POST /notifications/{id}/read/` - Tandai satu notifikasi telah dibaca
+- `POST /notifications/read-all/` - Tandai semua notifikasi pengguna telah dibaca
+- `DELETE /notifications/{id}/` - *Soft-delete* / dismiss satu notifikasi (`is_dismissed=True` agar tidak muncul ulang)
+- `DELETE /notifications/clear/` atau `POST /notifications/clear/` - Bersihkan notifikasi (`?scope=all` atau `?scope=read`)
 
 ## Hubungan Data
 
