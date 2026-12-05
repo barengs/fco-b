@@ -123,6 +123,13 @@ class FishingAreaViewSet(viewsets.ModelViewSet):
         super().__init__(**kwargs)
         self.region_service = RegionApplicationService()
 
+    def list(self, request, *args, **kwargs):
+        if str(request.query_params.get("all", "")).lower() in ("true", "1"):
+            queryset = self.filter_queryset(self.get_queryset())
+            serializer = self.get_serializer(queryset, many=True)
+            return Response(serializer.data)
+        return super().list(request, *args, **kwargs)
+
     @action(detail=False, methods=['get'], permission_classes=[permissions.AllowAny])
     def download_template(self, request):
         """

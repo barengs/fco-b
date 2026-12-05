@@ -87,4 +87,24 @@ Area Penangkapan Barat,,Wilayah penangkapan di barat"""
         # Check that response contains CSV data
         content = response.content.decode('utf-8')
         self.assertIn('nama,code,deskripsi', content)
-        
+
+
+class FishingAreaListTestCase(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.list_url = reverse('fishingarea-list')
+        FishingArea = apps.get_model('regions', 'FishingArea')
+        for idx in range(1, 16):
+            FishingArea._default_manager.create(
+                nama=f'WPPNRI {570 + idx}',
+                code=f'{570 + idx}',
+                deskripsi=f'Perairan Wilayah {idx}',
+            )
+
+    def test_list_all_public_unpaginated(self):
+        """Public registration can fetch all fishing areas via ?all=true."""
+        response = cast(Response, self.client.get(self.list_url, {'all': 'true'}))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIsInstance(response.data, list)
+        self.assertEqual(len(response.data), 15)
+        self.assertEqual(response.data[0]['code'], '571')
