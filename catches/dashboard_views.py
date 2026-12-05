@@ -12,6 +12,7 @@ import math
 logger = logging.getLogger(__name__)
 
 from .models import FishCatch, CatchDetail, Tariff
+from .application.wpp_potential_service import WppPotentialService
 from .domain.pnbp_rules import PnbpRules
 from ships.models import Ship, Quota
 from ships.domain.quota_policy import QuotaPolicy
@@ -96,120 +97,10 @@ def _get_pnbp_monthly_series():
 
 def _get_wpp_potential_ranking():
     """
-    Menghitung pemeringkatan potensi penangkapan ikan antar-WPP NRI secara dinamis 100% dari database.
-    Tidak ada data dummy/statis; seluruh metrik dihitung langsung dari tabel CatchDetail, FishSpecies, dan FishingArea.
+    Menghitung pemeringkatan potensi penangkapan ikan antar-WPP NRI menggunakan
+    RandomForestRegressor (aktivitas kapal + CPUE musiman) dengan fallback agregasi riil.
     """
-    areas = list(FishingArea.objects.all().order_by('code'))
-    if not areas:
-        return []
-
-    # 1. Agregasi volume, trip, dan pnbp per WPP dari data riil
-    area_metrics = {}
-    for area in areas:
-        details = CatchDetail.objects.filter(wpp=area)
-        agg = details.aggregate(
-            total_vol=Sum('quantity'),
-            total_pnbp=Sum('pnbp'),
-            trip_count=Count('fish_catch', distinct=True)
-        )
-        vol = float(agg.get('total_vol') or 0.0)
-        trips = int(agg.get('trip_count') or 0)
-        pnbp = float(agg.get('total_pnbp') or 0.0)
-
-        # Cari spesies paling dominan secara riil
-        top_spec = (
-            details
-            .values('fish_species__name')
-            .annotate(spec_vol=Sum('quantity'))
-            .order_by('-spec_vol')
-            .first()
-        )
-        dominant_species = top_spec['fish_species__name'] if top_spec else "Belum ada data"
-
-        # Cari bulan dengan volume tangkapan tertinggi secara riil
-        top_month = (
-            details
-            .annotate(month=TruncMonth('fish_catch__catch_date'))
-            .values('month')
-            .annotate(m_vol=Sum('quantity'))
-            .order_by('-m_vol')
-            .first()
-        )
-        if top_month and top_month.get('month'):
-            month_obj = top_month['month']
-            month_name = month_obj.strftime('%B')
-            indo_months = {
-                'January': 'Januari', 'February': 'Februari', 'March': 'Maret',
-                'April': 'April', 'May': 'Mei', 'June': 'Juni',
-                'July': 'Juli', 'August': 'Agustus', 'September': 'September',
-                'October': 'Oktober', 'November': 'November', 'December': 'Desember'
-            }
-            peak_months = indo_months.get(month_name, month_name)
-        else:
-            peak_months = "Belum ada data"
-
-        # Rata-rata tonase per bulan aktif di database
-        distinct_months = (
-            details
-            .annotate(month=TruncMonth('fish_catch__catch_date'))
-            .values('month')
-            .distinct()
-            .count()
-        ) or 1
-        avg_monthly_tons = round((vol / 1000.0) / distinct_months, 1) if vol > 0 else 0.0
-
-        area_metrics[area.id] = {
-            'area': area,
-            'vol': vol,
-            'trips': trips,
-            'pnbp': pnbp,
-            'dominant_species': dominant_species,
-            'peak_months': peak_months,
-            'avg_monthly_tons': avg_monthly_tons
-        }
-
-    # 2. Normalisasi skor berdasarkan volume tangkapan riil tertinggi
-    max_vol = max([m['vol'] for m in area_metrics.values()], default=0.0) or 1.0
-
-    results = []
-    for m in area_metrics.values():
-        area = m['area']
-        vol = m['vol']
-        trips = m['trips']
-        dominant = m['dominant_species']
-        peak = m['peak_months']
-        est_tons = m['avg_monthly_tons']
-
-        wpp_clean_code = str(area.code).upper().replace('WPP', '').replace('NRI', '').strip()
-
-        if vol > 0:
-            score = round((vol / max_vol) * 100.0, 1)
-            level = "Sangat Tinggi" if score >= 80 else "Tinggi" if score >= 50 else "Sedang"
-            status_color = "emerald" if score >= 80 else "blue" if score >= 50 else "amber"
-            reason = f"{trips} trip penangkapan tercatat dengan total {vol:,.1f} kg, didominasi {dominant}."
-        else:
-            score = 0.0
-            level = "Belum Ada Data"
-            status_color = "slate"
-            reason = "Belum ada aktivitas penangkapan yang tercatat di wilayah ini."
-
-        results.append({
-            "wpp_code": wpp_clean_code,
-            "wpp_name": area.nama,
-            "ocean": area.deskripsi or f"Wilayah Pengelolaan Perikanan {wpp_clean_code}",
-            "score": score,
-            "level": level,
-            "status_color": status_color,
-            "dominant_species": dominant,
-            "peak_months": peak,
-            "estimated_monthly_tonnage": est_tons,
-            "quota_utilization_pct": 0,
-            "recommendation_reason": reason,
-        })
-
-    # Urutkan secara murni berdasarkan volume tangkapan riil tertinggi
-    results.sort(key=lambda x: (x["score"], x["estimated_monthly_tonnage"]), reverse=True)
-    return results
+    return WppPotentialService().get_rankings()
 
 
 class IsAdminDashboardRole(permissions.BasePermission):
@@ -715,18 +606,13 @@ def captain_dashboard_summary(request):
 @extend_schema(
     tags=['Dashboard'],
     summary='Prediksi Potensi Wilayah Penangkapan (WPP) Terbesar',
-    description='Mengembalikan pemeringkatan 11 WPP NRI berdasarkan prediksi potensi biomassa tangkapan tertinggi, musim puncak, dan spesies dominan.'
+    description='Mengembalikan pemeringkatan 11 WPP NRI berdasarkan prediksi aktivitas kapal dan produktivitas tangkapan (CPUE) menggunakan RandomForestRegressor dengan fallback agregasi historis.'
 )
 @api_view(['GET'])
 @permission_classes([permissions.IsAuthenticated])
 def wpp_potential_forecast(request):
     try:
-        rankings = _get_wpp_potential_ranking()
-        return Response({
-            'status': 'success',
-            'top_recommendation': rankings[0] if rankings else None,
-            'rankings': rankings
-        })
+        return Response(WppPotentialService().get_forecast_summary())
     except Exception:
         logger.exception("Gagal memuat data potensi wilayah penangkapan")
         return Response({'status': 'error', 'error': 'Gagal memuat data potensi wilayah penangkapan.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
