@@ -130,7 +130,7 @@ def notify_catch_recorded(catch_detail) -> None:
             message=f"{ship.name} baru bongkar {weight_str} {species_name}.{pnbp_part}",
             category="catch",
             severity="success",
-            action_url="/owner/fleet",
+            action_url="/owner/catches",
             dedupe_key=f"catch-owner-{catch_detail.id}",
             metadata={"ship_id": ship.id, "catch_id": fish_catch.id},
         )

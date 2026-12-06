@@ -60,7 +60,7 @@ Seluruh endpoint membutuhkan autentikasi (`Authorization: Token <token>` atau se
       "message": "KM Bintang Laut baru bongkar 420 kg Tuna Sirip Kuning.",
       "category": "catch",
       "severity": "success",
-      "action_url": "/owner/fleet",
+      "action_url": "/owner/catches",
       "is_read": false,
       "read_at": null,
       "created_at": "2026-12-01T08:30:00Z",
