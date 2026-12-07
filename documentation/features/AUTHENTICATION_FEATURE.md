@@ -110,9 +110,9 @@ Ketika pengguna memasukkan username/kredensial dan kata sandi yang valid tetapi 
 - **Status `pending` (Diproses)** — `error_code: "account_pending"`, `account_status: "pending"`: Akun hasil pendaftaran mandiri masih menunggu verifikasi dan aktivasi oleh Super Admin.
 - **Status `inactive` (Nonaktif)** — `error_code: "account_inactive"`, `account_status: "inactive"`: Akun telah dinonaktifkan oleh administrator.
 
-### 2. Endpoint Profil Mandiri & Ganti Kata Sandi
-- `GET /api/auth/profile/` (*Authenticated*): Mengambil profil lengkap pengguna sesuai peran (`owner`, `captain`, `regulator`, `admin`, `superadmin`).
-- `PATCH /api/auth/profile/` (*Authenticated*, `ProfileUpdateSerializer`): Memperbarui field profil mandiri (`full_name`, `email`, `phone`, `department`, `position`, `owner_type`, `address`, `contact_info`, `years_of_experience`).
+### 2. Endpoint Profil Mandiri, Auto-Lock & Ganti Kata Sandi
+- `GET /api/auth/profile/` (*Authenticated*): Mengambil profil lengkap pengguna sesuai peran (`owner`, `captain`, `regulator`, `admin`, `superadmin`) beserta `auto_lock_minutes`.
+- `PATCH /api/auth/profile/` (*Authenticated*, `ProfileUpdateSerializer`): Memperbarui field profil mandiri (`full_name`, `email`, `phone`, `department`, `position`, `owner_type`, `address`, `contact_info`, `years_of_experience`) serta preferensi kunci layar otomatis terpusat `auto_lock_minutes` (`0–1440` menit; `0` = nonaktif, tersimpan pada model `CustomUser` melalui migrasi `owners.0003_customuser_auto_lock_minutes`).
 - `POST /api/auth/change-password/` (*Authenticated*, `ChangePasswordSerializer`): Mengganti kata sandi pengguna aktif (`current_password`, `new_password`, `confirm_password`, minimal 8 karakter).
 
 ### 3. Manajemen Akun Owner & Nahkoda di `/api/owners/`

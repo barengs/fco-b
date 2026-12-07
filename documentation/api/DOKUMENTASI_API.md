@@ -137,11 +137,13 @@ Mendaftarkan akun baru berdasarkan peran (*Role*): `owner`, `captain`, `admin`, 
   "role": "captain",
   "roles": ["captain"],
   "user_as": "captain",
+  "auto_lock_minutes": 15,
   "profile": {
     "name": "Budi Santoso",
     "full_name": "Budi Santoso",
     "license_number": "LIC14",
-    "role": "captain"
+    "role": "captain",
+    "auto_lock_minutes": 15
   }
 }
 ```
@@ -706,7 +708,7 @@ Seluruh endpoint mewajibkan autentikasi `Token` dan otomatis menyaring data mili
 | Metode | URL | Autentikasi | Keterangan |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/auth/login/` | `AllowAny` | Login pengguna. Akun berstatus tidak aktif mengembalikan `403 Forbidden` dengan `error_code`: `account_pending` (`account_status: "pending"`) atau `account_inactive` (`account_status: "inactive"`). |
-| `GET` / `PATCH` | `/api/auth/profile/` | `Token` | Ambil atau perbarui profil mandiri pengguna sesuai perannya (`full_name`, `email`, `phone`, `department`, `position`, `owner_type`, `address`, `contact_info`, `years_of_experience`). |
+| `GET` / `PATCH` | `/api/auth/profile/` | `Token` | Ambil atau perbarui profil mandiri pengguna sesuai perannya (`full_name`, `email`, `phone`, `department`, `position`, `owner_type`, `address`, `contact_info`, `years_of_experience`) serta preferensi kunci layar otomatis terpusat (`auto_lock_minutes`: `0–1440` menit; `0` = nonaktif). |
 | `POST` | `/api/auth/change-password/` | `Token` | Ganti kata sandi pengguna aktif (`current_password`, `new_password`, `confirm_password`). |
 | `GET` | `/api/owners/owners/` & `/api/owners/captains/` | `Token` | Mendukung parameter `?all=true` (tanpa pagination untuk dropdown) dan `?account_status=pending\|active\|inactive`. |
 | `POST` | `/api/owners/owners/<id>/account-status/` & `/api/owners/captains/<id>/account-status/` | `Token` (SuperAdmin) | Mengaktifkan atau menonaktifkan akun (`{"is_active": true\|false, "reason": "..."}`), memicu email notifikasi dan mengembalikan `email_sent`. |

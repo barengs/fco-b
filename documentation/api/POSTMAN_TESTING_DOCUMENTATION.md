@@ -163,13 +163,15 @@ Content-Type: application/json
     "username": "owner_test",
     "user_as": "owner",
     "roles": ["owner"],
+    "auto_lock_minutes": 0,
     "profile": {
         "type": "owner",
         "name": "Budi Santoso",
         "owner_type": "individual",
         "email": "owner@example.com",
         "phone": "081234567890",
-        "address": "Jakarta Utara"
+        "address": "Jakarta Utara",
+        "auto_lock_minutes": 0
     }
 }
 ```
@@ -199,6 +201,7 @@ Content-Type: application/json
     "username": "captain_test",
     "user_as": "captain",
     "roles": ["captain"],
+    "auto_lock_minutes": 15,
     "profile": {
         "type": "captain",
         "name": "Andi Wijaya",
@@ -206,7 +209,8 @@ Content-Type: application/json
         "email": "captain@example.com",
         "phone": "081234567891",
         "address": "Surabaya",
-        "years_of_experience": null
+        "years_of_experience": null,
+        "auto_lock_minutes": 15
     }
 }
 ```
@@ -1266,7 +1270,8 @@ Mengembalikan `prediction_method` (`"random_forest"` saat sampel latih `>= 6`, a
 
 ### 15. PROFIL, GANTI PASSWORD, VERIFIKASI AKUN (3-STATUS) & DROPDOWN `?all=true`
 
-- **Profil Pengguna**: `GET /api/auth/profile/` dan `PATCH /api/auth/profile/` (`full_name`, `email`, `phone`, `department`, `position`, `owner_type`, `address`, `contact_info`, `years_of_experience`)
+- **Profil Pengguna**: `GET /api/auth/profile/` dan `PATCH /api/auth/profile/` (`full_name`, `email`, `phone`, `department`, `position`, `owner_type`, `address`, `contact_info`, `years_of_experience`, serta `auto_lock_minutes` rentang `0–1440` menit untuk kunci layar otomatis; `0` = nonaktif)
+- **Pengaturan Auto-Lock Layar**: `PATCH /api/auth/profile/` dengan body `{"auto_lock_minutes": 15}` -> mengembalikan `auto_lock_minutes: 15` pada root maupun `profile.auto_lock_minutes`
 - **Ganti Kata Sandi**: `POST /api/auth/change-password/` dengan body `{"current_password", "new_password", "confirm_password"}`
 - **Daftar Akun Pending (SuperAdmin)**: `GET /api/admin/admin-users/pending-accounts/?all=true`
 - **Aktivasi / Nonaktifkan Akun (SuperAdmin)**:

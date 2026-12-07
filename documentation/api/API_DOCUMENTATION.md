@@ -158,9 +158,9 @@ Endpoint:
 ### 7. Modul Authentication (`/auth/`)
 
 - `POST /auth/register/` - Pendaftaran mandiri (`owner` / `captain`), membuat akun dalam status menunggu verifikasi (`Diproses`)
-- `POST /auth/login/` - Login token; akun tidak aktif mengembalikan `403` terstruktur (`error_code`: `account_pending` atau `account_inactive`)
-- `GET /auth/profile/` - Ambil profil pengguna terautentikasi
-- `PATCH /auth/profile/` - Perbarui profil mandiri pengguna
+- `POST /auth/login/` - Login token (mengembalikan profil & `auto_lock_minutes`); akun tidak aktif mengembalikan `403` terstruktur (`error_code`: `account_pending` atau `account_inactive`)
+- `GET /auth/profile/` - Ambil profil pengguna terautentikasi dan preferensi `auto_lock_minutes`
+- `PATCH /auth/profile/` - Perbarui profil mandiri pengguna termasuk `auto_lock_minutes` (`0–1440` menit; `0` = nonaktif)
 - `POST /auth/change-password/` - Ubah kata sandi pengguna aktif
 
 ### 8. Modul Dashboard & Prediksi Potensi WPP AI (`/dashboard/`)

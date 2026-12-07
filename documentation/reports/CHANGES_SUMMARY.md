@@ -158,3 +158,8 @@ Perubahan ini:
 - Menambahkan parameter `?all=true` pada `GET /api/regions/fishing-areas/` dan menerapkan pembatasan izin penulisan `IsAdminOrRegulatorOrReadOnly`.
 - Menambahkan endpoint pra-registrasi `GET /api/ships/check-ship/` & `GET /api/ships/check-captain/` (`AllowAny`, throttled `ship_check`).
 - Memperketat validasi `ShipSerializer` agar 1 nahkoda tidak dapat ditugaskan ke dua kapal aktif sekaligus dan `year_built` berada pada rentang `1900` hingga tahun berjalan `+ 1`.
+
+## 5. Kunci Layar Otomatis Terpusat (`auto_lock_minutes` pada `CustomUser`)
+- Menambahkan field `auto_lock_minutes` (`PositiveIntegerField(default=0)`) pada model `CustomUser` di `owners/models.py` (migrasi `owners/migrations/0003_customuser_auto_lock_minutes.py`) untuk menyimpan batas waktu tidak aktif (*idle timeout*, `0–1440` menit; `0` = nonaktif) per akun secara terpusat di database.
+- Memperluas `ProfileUpdateSerializer`, `AuthApplicationService` (`get_user_profile`, `update_user_profile`, `_create_login_response`, `_build_profile_response`), serta schema/response `GET`/`PATCH /api/auth/profile/` dan `POST /api/auth/login/` agar menyertakan dan memvalidasi `auto_lock_minutes`.
+- Menambahkan pengujian unit `test_auto_lock_minutes_persisted_in_profile_and_login` pada `authentication/tests_profile.py`.

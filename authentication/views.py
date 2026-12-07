@@ -65,6 +65,7 @@ class AuthViewSet(viewsets.ViewSet):
                     'username': {'type': 'string', 'description': 'Username'},
                     'user_as': {'type': 'string', 'description': 'Primary user role'},
                     'roles': {'type': 'array', 'items': {'type': 'string'}, 'description': 'List of user roles'},
+                    'auto_lock_minutes': {'type': 'integer', 'description': 'User idle auto-lock duration in minutes (0 = disabled, 1-1440)'},
                     'profile': {'type': 'object', 'description': 'User profile data based on role'},
                 }
             },
@@ -340,7 +341,7 @@ class AuthViewSet(viewsets.ViewSet):
     @extend_schema(
         tags=['Authentication'],
         summary='Profil Pengguna Aktif',
-        description='Mengambil atau memperbarui data profil pengguna yang sedang login sesuai perannya.',
+        description='Mengambil atau memperbarui data profil pengguna yang sedang login sesuai perannya, termasuk preferensi kunci layar otomatis (`auto_lock_minutes`: 0-1440 menit).',
         request=ProfileUpdateSerializer,
     )
     @action(

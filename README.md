@@ -113,7 +113,7 @@ fco-b/
 │
 ├── authentication/             # Modul Autentikasi Pengguna, Profil & Token
 │   ├── domain/                 # Role mapping & User profile entities
-│   ├── application/            # AuthApplicationService (3-state login, register, profile, change-password)
+│   ├── application/            # AuthApplicationService (3-state login, register, profile, auto-lock, change-password)
 │   ├── infrastructure/         # TokenService (DRF AuthToken & lifecycle)
 │   ├── serializers.py          # Serializer registrasi, login, ProfileUpdate, ChangePassword
 │   ├── urls.py                 # Rute: /api/auth/
@@ -160,7 +160,8 @@ fco-b/
 │   ├── urls.py                 # Rute: /api/blockchain/
 │   └── views.py                # Endpoint status, transaksi, & blok
 │
-├── owners/                     # Modul Pemilik Kapal & Lisensi Nahkoda
+├── owners/                     # Modul Pemilik Kapal, Nahkoda & Model CustomUser
+│   ├── models.py               # CustomUser (termasuk auto_lock_minutes), Owner, Captain
 │   ├── domain/                 # OwnerDomain, OwnerDomainService
 │   ├── application/            # OwnerApplicationService (filter queryset & profil)
 │   ├── urls.py                 # Rute: /api/owners/
@@ -210,7 +211,7 @@ Semua endpoint berbasis REST menggunakan prefix URL `/api/`. Autentikasi menggun
 
 ### A. Autentikasi Pengguna & Reset Password (`/api/auth/`)
 Sistem mendukung autentikasi ganda (Username standar atau Nomor Registrasi Kapal untuk nahkoda/pemilik) serta alur pemulihan kata sandi bertahap (wizard):
-* `POST /api/auth/login/` — Login dengan `username` atau `registration_number` + `password`. Mengembalikan token, refresh token, profil lengkap, role (`superadmin`, `admin`, `regulator`, `owner`, `captain`), dan izin menu.
+* `POST /api/auth/login/` — Login dengan `username` atau `registration_number` + `password`. Mengembalikan token, refresh token, `auto_lock_minutes`, profil lengkap, role (`superadmin`, `admin`, `regulator`, `owner`, `captain`), dan izin menu.
 * `POST /api/auth/register/` — Registrasi mandiri akun baru dengan opsi penautan langsung ke profil kapal/pemilik.
 * `POST /api/auth/refresh/` — Memperbarui token autentikasi kedaluwarsa menggunakan refresh token valid.
 * `POST /api/auth/logout/` — Menghapus token autentikasi aktif dan mencabut refresh token pengguna.
@@ -229,7 +230,7 @@ Menyediakan agregasi KPI dan analitik instan tanpa komputasi berulang di sisi fr
 
 ### C. Notifikasi Real-Time, Siklus Akun & Endpoint Dropdown (`/api/notifications/`, `/api/auth/`, `/api/owners/`, `/api/regions/`)
 * **Notifikasi (`/api/notifications/`)**: `GET /api/notifications/` (`?unread_only=true`, `?search=...`, `?limit=50`, otomatis menjalankan `sync_live_alerts_for_user`), `POST .../read/`, `POST .../read-all/`, `DELETE .../<id>/` (*soft-delete* `is_dismissed=True`), dan `DELETE|POST .../clear/?scope=all|read`.
-* **Siklus Akun 3-Status & Profil**: `POST /api/auth/login/` mengembalikan HTTP `403` spesifik (`account_pending` vs `account_inactive`), ditambah `GET/PATCH /api/auth/profile/`, `POST /api/auth/change-password/`, serta `POST /api/owners/{owners|captains}/<id>/account-status/` dengan notifikasi email.
+* **Siklus Akun 3-Status, Profil & Auto-Lock**: `POST /api/auth/login/` mengembalikan HTTP `403` spesifik (`account_pending` vs `account_inactive`), ditambah `GET/PATCH /api/auth/profile/` (termasuk pengaturan terpusat `auto_lock_minutes` `0–1440` menit), `POST /api/auth/change-password/`, serta `POST /api/owners/{owners|captains}/<id>/account-status/` dengan notifikasi email.
 * **Parameter Tanpa Pagination & Pra-Registrasi**: Dukungan `?all=true` pada `/api/regions/fishing-areas/`, `/api/owners/owners/`, dan `/api/owners/captains/` (plus `?account_status=`), serta `GET /api/ships/check-ship/` & `GET /api/ships/check-captain/`.
 *(Catatan pengujian lokal dengan SQLite: pastikan `DEBUG=True USE_SQLITE=True` aktif saat menjalankan `manage.py check` atau `manage.py test` apabila PostgreSQL lokal tidak berjalan dan `SECRET_KEY` produksi belum disetel).*
 
