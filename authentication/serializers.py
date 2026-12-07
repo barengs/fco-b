@@ -240,6 +240,7 @@ class ProfileUpdateSerializer(serializers.Serializer):
     address = serializers.CharField(required=False, allow_blank=True)
     contact_info = serializers.CharField(required=False, allow_blank=True)
     years_of_experience = serializers.IntegerField(min_value=0, max_value=80, required=False)
+    auto_lock_minutes = serializers.IntegerField(min_value=0, max_value=1440, required=False)
 
 
 class ChangePasswordSerializer(serializers.Serializer):

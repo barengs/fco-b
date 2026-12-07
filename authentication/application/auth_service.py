@@ -155,6 +155,7 @@ class AuthApplicationService:
             'username': user.username,
             'user_as': user_as,
             'roles': computed_roles,
+            'auto_lock_minutes': int(getattr(user, 'auto_lock_minutes', 0) or 0),
             'profile': self.get_user_profile(user),
             'menus': permitted_menus,
         }
@@ -496,28 +497,37 @@ class AuthApplicationService:
         role = getattr(user, 'role', 'user')
 
         if role == 'superadmin':
-            return self._build_superadmin_profile(user)
+            profile_dict = self._build_superadmin_profile(user)
         elif role == 'admin':
-            return self._build_admin_profile(user)
+            profile_dict = self._build_admin_profile(user)
         elif role == 'regulator':
-            return self._build_regulator_profile(user)
+            profile_dict = self._build_regulator_profile(user)
         elif role == 'captain' and getattr(user, 'captain', None):
-            return self._build_captain_profile(user)
+            profile_dict = self._build_captain_profile(user)
         elif role == 'owner' and getattr(user, 'owner', None):
-            return self._build_owner_profile(user)
+            profile_dict = self._build_owner_profile(user)
         else:
-            return self._build_default_profile(user)
+            profile_dict = self._build_default_profile(user)
+
+        profile_dict['auto_lock_minutes'] = int(getattr(user, 'auto_lock_minutes', 0) or 0)
+        return profile_dict
 
     def update_user_profile(self, user, data: Dict[str, Any]) -> Dict[str, Any]:
-        """Update the authenticated user's role-specific profile safely."""
+        """Update the authenticated user's role-specific profile and preferences safely."""
         role = getattr(user, 'role', 'user')
         if getattr(user, 'is_superuser', False) and role not in ('superadmin', 'admin', 'regulator', 'owner', 'captain'):
             role = 'superadmin'
 
         with transaction.atomic():
+            user_update_fields = []
             if 'email' in data:
                 user.email = (data.get('email') or '').strip()
-                user.save(update_fields=['email'])
+                user_update_fields.append('email')
+            if 'auto_lock_minutes' in data and data.get('auto_lock_minutes') is not None:
+                user.auto_lock_minutes = max(0, min(1440, int(data['auto_lock_minutes'])))
+                user_update_fields.append('auto_lock_minutes')
+            if user_update_fields:
+                user.save(update_fields=user_update_fields)
 
             if role in ('superadmin', 'admin', 'regulator'):
                 from admin_module.models import AdminProfile
@@ -795,7 +805,7 @@ class AuthApplicationService:
     def _build_profile_response(self, user, role: str, profile) -> dict:
         """Build profile response dict based on role."""
         if role == 'superadmin':
-            return {
+            res = {
                 'type': 'superadmin',
                 'full_name': profile.full_name if profile and profile.full_name else user.username,
                 'email': profile.email if profile and profile.email else (user.email or ''),
@@ -804,7 +814,7 @@ class AuthApplicationService:
                 'position': profile.position if profile and profile.position else 'Super Administrator',
             }
         elif role == 'admin':
-            return {
+            res = {
                 'type': 'admin',
                 'full_name': profile.full_name if profile and profile.full_name else user.username,
                 'email': profile.email if profile and profile.email else (user.email or ''),
@@ -813,7 +823,7 @@ class AuthApplicationService:
                 'position': profile.position if profile and profile.position else 'Staf Administrator',
             }
         elif role == 'regulator':
-            return {
+            res = {
                 'type': 'regulator',
                 'full_name': profile.full_name if profile and profile.full_name else user.username,
                 'email': profile.email if profile and profile.email else (user.email or ''),
@@ -822,7 +832,7 @@ class AuthApplicationService:
                 'position': profile.position if profile else 'Pengawas Kuota Perikanan',
             }
         elif role == 'owner' and profile:
-            return {
+            res = {
                 'id': profile.id,
                 'owner_id': profile.id,
                 'type': 'owner',
@@ -835,7 +845,7 @@ class AuthApplicationService:
                 'address': profile.address or '',
             }
         elif role == 'captain' and profile:
-            return {
+            res = {
                 'type': 'captain',
                 'name': profile.full_name,
                 'full_name': profile.full_name,
@@ -847,10 +857,13 @@ class AuthApplicationService:
                 'years_of_experience': profile.years_of_experience or 0,
             }
         else:
-            return {
+            res = {
                 'type': 'user',
                 'full_name': f"{user.first_name} {user.last_name}".strip() or user.username,
             }
+
+        res['auto_lock_minutes'] = int(getattr(user, 'auto_lock_minutes', 0) or 0)
+        return res
 
     def _build_superadmin_profile(self, user) -> dict:
         profile = getattr(user, 'admin_profile', None)

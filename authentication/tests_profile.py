@@ -128,3 +128,41 @@ class ProfileAndPasswordSelfServiceTests(TestCase):
         self.assertEqual(ok_res.status_code, 200)
         self.owner_user.refresh_from_db()
         self.assertTrue(self.owner_user.check_password("NewPassword123!"))
+
+    def test_auto_lock_minutes_persisted_in_profile_and_login(self):
+        client = APIClient()
+        client.force_authenticate(user=self.superadmin_user)
+
+        get_res = client.get("/api/auth/profile/")
+        self.assertEqual(get_res.status_code, 200)
+        self.assertEqual(get_res.data["auto_lock_minutes"], 0)
+        self.assertEqual(get_res.data["profile"]["auto_lock_minutes"], 0)
+
+        bad_res = client.patch(
+            "/api/auth/profile/",
+            {"auto_lock_minutes": 2000},
+            format="json",
+        )
+        self.assertEqual(bad_res.status_code, 400)
+
+        patch_res = client.patch(
+            "/api/auth/profile/",
+            {"auto_lock_minutes": 15},
+            format="json",
+        )
+        self.assertEqual(patch_res.status_code, 200)
+        self.assertEqual(patch_res.data["auto_lock_minutes"], 15)
+        self.assertEqual(patch_res.data["profile"]["auto_lock_minutes"], 15)
+
+        self.superadmin_user.refresh_from_db()
+        self.assertEqual(self.superadmin_user.auto_lock_minutes, 15)
+
+        anon_client = APIClient()
+        login_res = anon_client.post(
+            "/api/auth/login/",
+            {"username": "super_admin", "password": "OldPassword123!"},
+            format="json",
+        )
+        self.assertEqual(login_res.status_code, 200)
+        self.assertEqual(login_res.data["auto_lock_minutes"], 15)
+        self.assertEqual(login_res.data["profile"]["auto_lock_minutes"], 15)
