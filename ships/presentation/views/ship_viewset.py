@@ -5,6 +5,7 @@ CRUD and actions for managing fishing vessels.
 
 import logging
 from rest_framework import viewsets, permissions, status
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.decorators import action
 from drf_spectacular.utils import extend_schema_view, extend_schema
@@ -82,6 +83,52 @@ class ShipViewSet(viewsets.ModelViewSet):
             return qs.filter(captain_id=user_captain.id)
         return qs.none()
 
+    def _resolve_owner_scope(self, user, validated_data):
+        """
+        Mengunci kepemilikan kapal untuk pengguna non-admin saat membuat/mengubah kapal.
+        Mengembalikan instance Owner milik user jika ter-scope, atau None untuk admin/regulator.
+        """
+        if self._is_privileged(user):
+            return None
+
+        user_owner = getattr(user, 'owner', None)
+        if user_owner is None:
+            raise PermissionDenied(
+                'Hanya pemilik kapal terdaftar atau administrator yang berwenang mengelola data kapal.'
+            )
+
+        requested_owner = validated_data.get('owner')
+        if requested_owner is not None and requested_owner.id != user_owner.id:
+            raise PermissionDenied(
+                'Anda hanya dapat mendaftarkan atau memperbarui kapal milik Anda sendiri.'
+            )
+
+        captain = validated_data.get('captain')
+        if captain is not None and captain.owner_id != user_owner.id:
+            raise PermissionDenied(
+                'Nahkoda yang dipilih tidak terdaftar pada armada Anda.'
+            )
+
+        return user_owner
+
+    def perform_create(self, serializer):
+        scoped_owner = self._resolve_owner_scope(
+            self.request.user, serializer.validated_data
+        )
+        if scoped_owner is not None:
+            serializer.save(owner=scoped_owner)
+            return
+        serializer.save()
+
+    def perform_update(self, serializer):
+        scoped_owner = self._resolve_owner_scope(
+            self.request.user, serializer.validated_data
+        )
+        if scoped_owner is not None:
+            serializer.save(owner=scoped_owner)
+            return
+        serializer.save()
+
     @extend_schema(
         tags=['Ships'],
         summary='Daftar kapal berdasarkan pemilik',
@@ -99,7 +146,9 @@ class ShipViewSet(viewsets.ModelViewSet):
                 return Response({'error': 'Maaf, Anda tidak memiliki akses ke data ini.'}, status=status.HTTP_403_FORBIDDEN)
             if owner_id and str(owner_id) != str(user_owner.id):
                 return Response({'error': 'Maaf, Anda hanya dapat melihat data armada milik sendiri.'}, status=status.HTTP_403_FORBIDDEN)
-            owner_id = user_owner.id
+            ships = self.get_queryset().filter(owner_id=user_owner.id)
+            serializer = self.get_serializer(ships, many=True)
+            return Response(serializer.data)
 
         if not owner_id:
             return Response(
@@ -188,11 +237,32 @@ class ShipViewSet(viewsets.ModelViewSet):
         summary='Impor kapal dari CSV',
         description='Mengimpor data armada kapal secara massal dari string atau file CSV'
     )
-    @action(detail=False, methods=['post'], permission_classes=[permissions.IsAuthenticated])
+    @action(
+        detail=False,
+        methods=['post'],
+        permission_classes=[permissions.IsAuthenticated, IsShipOwnerOrAdmin],
+    )
     def import_ships(self, request):
         """
         Import ships from CSV data provided in the request (delegated to application layer service)
         """
+        user = request.user
+        is_admin_or_staff = bool(
+            user
+            and (
+                user.is_superuser
+                or user.is_staff
+                or getattr(user, 'role', '') in ('admin', 'superadmin')
+            )
+        )
+        if not is_admin_or_staff:
+            return Response(
+                {
+                    'error': 'Maaf, hanya administrator atau staf operasional berwenang yang diizinkan mengimpor data kapal secara massal.'
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         csv_data = request.data.get('csv_data')
         csv_file_upload = request.FILES.get('csv_file') or request.FILES.get('csv_data')
         clear_existing = request.data.get('clear_existing', False)
