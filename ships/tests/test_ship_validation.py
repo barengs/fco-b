@@ -347,8 +347,17 @@ class CaptainAndOwnerCrossModuleScopingTests(TestCase):
         ensure_canonical_menus_and_roles(role_model=Role, menu_model=Menu)
 
         captain_role = Role.objects.get(name="captain")
+        cap_home_menu = Menu.objects.get(url="/captain")
         cap_ship_menu = Menu.objects.get(url="/captain/ship")
         cap_catch_menu = Menu.objects.get(url="/captain/catches")
+        RoleMenu.objects.create(
+            role=captain_role,
+            menu=cap_home_menu,
+            can_view=True,
+            can_create=False,
+            can_edit=False,
+            can_delete=False,
+        )
         RoleMenu.objects.create(
             role=captain_role,
             menu=cap_ship_menu,

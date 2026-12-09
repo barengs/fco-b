@@ -20,7 +20,7 @@ Content-Type: application/json
 ---
 
 ## 2. Modul Agregasi Dashboard Sesuai Peran (`/api/dashboard/`)
-Endpoint khusus berkecepatan tinggi yang mengagregasi seluruh metrik KPI, grafik bulanan, status blockchain, dan audit kepatuhan dalam 1 kali panggilan HTTP cepat (< 100 ms).
+Endpoint khusus berkecepatan tinggi yang mengagregasi seluruh metrik KPI, grafik bulanan, status blockchain, dan audit kepatuhan dalam 1 kali panggilan HTTP cepat (< 100 ms). Seluruh endpoint dashboard peran (`admin`, `regulator`, `owner`, `captain`) selain memverifikasi peran dasar juga memvalidasi izin `can_view` pada `RoleMenu` beranda masing-masing (`/staff`/`/admin`, `/regulator`, `/owner`, `/captain`), sedangkan `superadmin` memiliki akses penuh otomatis.
 
 ### A. Dashboard Administrator (`GET /api/dashboard/admin/`)
 - **Autentikasi**: `Token` (Admin)

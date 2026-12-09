@@ -246,3 +246,33 @@ class StrictRbacMenuSystemTests(TestCase):
         self.assertEqual(sync_res.status_code, 200)
         self.assertEqual(sync_res.data['merged_duplicates'], 1)
         self.assertEqual(self.Menu.objects.filter(url='/admin/ships', is_active=True).count(), 1)
+
+    def test_dashboard_endpoints_enforce_role_menu_permissions(self):
+        """Dashboard APIs reject non-superadmin users when their RoleMenu excludes the dashboard URL."""
+        regulator_role = self.Role.objects.get(name='regulator')
+        audit_menu = self.Menu.objects.get(url='/regulator/audit')
+        beranda_reg = self.Menu.objects.get(url='/regulator')
+
+        # Regulator only has Audit Kuota (NOT Beranda Regulator) -> /api/dashboard/regulator/ returns 403
+        self.RoleMenu.objects.create(
+            role=regulator_role,
+            menu=audit_menu,
+            can_view=True,
+        )
+        self.client.force_authenticate(user=self.regulator_user)
+        denied_res = self.client.get('/api/dashboard/regulator/')
+        self.assertEqual(denied_res.status_code, 403)
+
+        # Grant Beranda Regulator -> /api/dashboard/regulator/ returns 200
+        self.RoleMenu.objects.create(
+            role=regulator_role,
+            menu=beranda_reg,
+            can_view=True,
+        )
+        allowed_res = self.client.get('/api/dashboard/regulator/')
+        self.assertEqual(allowed_res.status_code, 200)
+
+        # Super Admin always bypasses RoleMenu restrictions on all dashboard endpoints
+        self.client.force_authenticate(user=self.superadmin_user)
+        super_res = self.client.get('/api/dashboard/regulator/')
+        self.assertEqual(super_res.status_code, 200)
