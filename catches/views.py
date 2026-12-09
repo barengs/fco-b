@@ -6,9 +6,11 @@ Facade yang menggunakan Application Layer untuk bisnis logic.
 
 from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema, extend_schema_view
 
+from ships.models import Ship
 from .models import FishCatch, CatchDetail
 from .serializers import FishCatchSerializer, CatchDetailSerializer, FishCatchWithDetailsSerializer
 from .application.catch_csv_service import CatchCsvImportService, CatchCsvValidationError
@@ -19,6 +21,58 @@ from .presentation.views.pnbp_views import (
     get_latest_pnbp_predictions,
     get_unified_chart_data,
 )
+
+
+def _is_privileged_catch_operator(user) -> bool:
+    return bool(
+        user
+        and user.is_authenticated
+        and (
+            getattr(user, 'role', '') in ('admin', 'superadmin', 'regulator')
+            or user.is_staff
+            or user.is_superuser
+        )
+    )
+
+
+def _assert_catch_ship_allowed(user, *, ship=None, ship_registration=None) -> None:
+    """
+    Memastikan pengguna non-admin (Pemilik Kapal / Nahkoda) hanya dapat mencatat
+    atau memperbarui laporan tangkapan untuk kapal yang menjadi tanggung jawabnya.
+    """
+    if _is_privileged_catch_operator(user):
+        return
+
+    resolved_ship = ship
+    if resolved_ship is None and ship_registration:
+        resolved_ship = Ship._default_manager.filter(
+            registration_number=ship_registration
+        ).first()
+
+    user_captain = getattr(user, 'captain', None)
+    user_owner = getattr(user, 'owner', None)
+
+    if getattr(user, 'role', '') == 'captain' or user_captain is not None:
+        if user_captain is None:
+            raise PermissionDenied(
+                'Akun nahkoda belum tertaut ke profil kapal mana pun.'
+            )
+        if resolved_ship is not None and resolved_ship.captain_id != user_captain.id:
+            raise PermissionDenied(
+                'Nahkoda hanya dapat mencatat atau mengubah laporan untuk kapal yang dinahkodainya.'
+            )
+        return
+
+    if user_owner is not None:
+        if resolved_ship is not None and resolved_ship.owner_id != user_owner.id:
+            raise PermissionDenied(
+                'Pemilik kapal hanya dapat mencatat atau mengubah laporan untuk kapal armadanya sendiri.'
+            )
+        return
+
+    raise PermissionDenied(
+        'Akun Anda belum terhubung ke profil pemilik kapal atau nahkoda yang berwenang.'
+    )
 
 
 @extend_schema_view(
@@ -72,6 +126,19 @@ class FishCatchViewSet(viewsets.ModelViewSet):
         return qs.none()
 
     def perform_create(self, serializer):
+        _assert_catch_ship_allowed(
+            self.request.user,
+            ship_registration=serializer.validated_data.get('ship'),
+        )
+        serializer.save()
+
+    def perform_update(self, serializer):
+        ship_reg = serializer.validated_data.get('ship')
+        _assert_catch_ship_allowed(
+            self.request.user,
+            ship=None if ship_reg else serializer.instance.ship,
+            ship_registration=ship_reg,
+        )
         serializer.save()
 
 
@@ -125,6 +192,22 @@ class CatchDetailViewSet(viewsets.ModelViewSet):
             return qs.filter(fish_catch__ship__captain_id=user_captain.id)
         return qs.none()
 
+    def perform_create(self, serializer):
+        fish_catch = serializer.validated_data.get('fish_catch')
+        _assert_catch_ship_allowed(
+            self.request.user,
+            ship=fish_catch.ship if fish_catch else None,
+        )
+        serializer.save()
+
+    def perform_update(self, serializer):
+        fish_catch = serializer.validated_data.get('fish_catch') or serializer.instance.fish_catch
+        _assert_catch_ship_allowed(
+            self.request.user,
+            ship=fish_catch.ship if fish_catch else None,
+        )
+        serializer.save()
+
 
 @extend_schema_view(
     list=extend_schema(
@@ -177,6 +260,22 @@ class FishCatchWithDetailsViewSet(viewsets.ModelViewSet):
             return qs.filter(fish_catch__ship__captain_id=user_captain.id)
         return qs.none()
 
+    def perform_create(self, serializer):
+        _assert_catch_ship_allowed(
+            self.request.user,
+            ship_registration=serializer.validated_data.get('ship'),
+        )
+        serializer.save()
+
+    def perform_update(self, serializer):
+        ship_reg = serializer.validated_data.get('ship')
+        _assert_catch_ship_allowed(
+            self.request.user,
+            ship=None if ship_reg else serializer.instance.ship,
+            ship_registration=ship_reg,
+        )
+        serializer.save()
+
     @extend_schema(
         tags=['Fish Catches'],
         summary='Impor laporan tangkapan dari CSV',
@@ -185,6 +284,20 @@ class FishCatchWithDetailsViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['post'], url_path='import_csv')
     def import_csv(self, request):
         """Import catch data from CSV content or file"""
+        user = request.user
+        is_admin_or_staff = bool(
+            user
+            and (
+                user.is_superuser
+                or user.is_staff
+                or getattr(user, 'role', '') in ('admin', 'superadmin')
+            )
+        )
+        if not is_admin_or_staff:
+            return Response(
+                {'error': 'Maaf, hanya administrator atau staf operasional berwenang yang diizinkan mengimpor laporan tangkapan secara massal.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         try:
             response_data = CatchCsvImportService.parse_and_import(
                 csv_data=request.data.get('csv_data'),

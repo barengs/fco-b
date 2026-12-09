@@ -21,13 +21,16 @@ The quota prediction works in a sequential manner:
 
 **POST** `/api/ships/predict-quota/`
 
-## Authentication
+## Authentication & Access Scope
 
 This endpoint requires authentication. Include your token in the Authorization header:
 
 ```
 Authorization: Token <your_token>
 ```
+
+- **Privileged roles (`superadmin`, `admin`, `regulator`, staff/superuser)**: May predict quotas for any registered vessel.
+- **`owner` & `captain` roles**: Scoped strictly to vessels owned by the logged-in owner (`ship.owner_id == user.owner.id`) or commanded by the logged-in captain (`ship.captain_id == user.captain.id`); cross-vessel requests return `403 Forbidden`.
 
 ## Request Body
 

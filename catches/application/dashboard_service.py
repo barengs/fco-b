@@ -371,10 +371,18 @@ def get_captain_dashboard_summary(user) -> dict:
     """Aggregate ship details, active quota, latest dock scale reading, and catch history for a captain."""
     target_ship = None
     if hasattr(user, 'captain') and user.captain:
-        target_ship = Ship.objects.filter(captain=user.captain).first()
+        target_ship = (
+            Ship.objects.filter(captain=user.captain)
+            .order_by('-active', '-id')
+            .first()
+        )
 
     if not target_ship:
-        target_ship = Ship.objects.filter(captain__user=user).first()
+        target_ship = (
+            Ship.objects.filter(captain__user=user)
+            .order_by('-active', '-id')
+            .first()
+        )
 
     ship_data = None
     quota_data = None
@@ -448,7 +456,13 @@ def get_captain_dashboard_summary(user) -> dict:
 
     total_records = ship_catches_agg['total_count']
     has_records = total_records > 0 or len(catches_data) > 0
-    last_block = Block.objects.order_by('-index').first()
+    last_block = (
+        Block.objects.filter(transactions__fish_catch__ship=target_ship)
+        .order_by('-index')
+        .first()
+        if target_ship
+        else None
+    )
 
     seal_verification = {
         'status': 'Terverifikasi' if has_records else 'Belum Tercatat',

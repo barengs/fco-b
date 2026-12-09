@@ -279,6 +279,25 @@ def ai_ship_recommendations(request):
         catch_reports__catch_date__lte=end_date
     ).distinct()
 
+    user = request.user
+    is_privileged = bool(
+        user
+        and (
+            getattr(user, 'role', '') in ('admin', 'superadmin', 'regulator')
+            or user.is_staff
+            or user.is_superuser
+        )
+    )
+    if not is_privileged:
+        user_owner = getattr(user, 'owner', None)
+        user_captain = getattr(user, 'captain', None)
+        if user_owner is not None:
+            ships_with_catches = ships_with_catches.filter(owner_id=user_owner.id)
+        elif user_captain is not None:
+            ships_with_catches = ships_with_catches.filter(captain_id=user_captain.id)
+        else:
+            ships_with_catches = ships_with_catches.none()
+
     if not ships_with_catches.exists():
         return Response({
             'error': f'Belum ada data tangkapan dalam {time_period} hari terakhir.'

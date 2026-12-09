@@ -1,10 +1,15 @@
+from datetime import date, timedelta
 from decimal import Decimal
+import json
 from django.apps import apps
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APIClient
 
 from admin_module.menu_catalog import ensure_canonical_menus_and_roles
+from blockchain.models import BlockchainBlock, FishCatchTransaction
+from catches.models import CatchDetail, FishCatch
+from fish.models import FishSpecies
 from owners.models import Captain, CustomUser, Owner
 from ships.models import Ship
 
@@ -332,3 +337,323 @@ class ShipOwnerScopingTests(TestCase):
         self.assertEqual(sa_imp.status_code, status.HTTP_200_OK)
         self.assertEqual(sa_imp.data["created"], 1)
         self.assertTrue(Ship.objects.filter(registration_number="REG-IMP-001").exists())
+
+
+class CaptainAndOwnerCrossModuleScopingTests(TestCase):
+    def setUp(self):
+        Role = apps.get_model("admin_module", "Role")
+        Menu = apps.get_model("admin_module", "Menu")
+        RoleMenu = apps.get_model("admin_module", "RoleMenu")
+        ensure_canonical_menus_and_roles(role_model=Role, menu_model=Menu)
+
+        captain_role = Role.objects.get(name="captain")
+        cap_ship_menu = Menu.objects.get(url="/captain/ship")
+        cap_catch_menu = Menu.objects.get(url="/captain/catches")
+        RoleMenu.objects.create(
+            role=captain_role,
+            menu=cap_ship_menu,
+            can_view=True,
+            can_create=False,
+            can_edit=False,
+            can_delete=False,
+        )
+        RoleMenu.objects.create(
+            role=captain_role,
+            menu=cap_catch_menu,
+            can_view=True,
+            can_create=True,
+            can_edit=False,
+            can_delete=False,
+        )
+
+        self.owner_a = Owner.objects.create(full_name="Pemilik Alpha", owner_type="company")
+        self.owner_b = Owner.objects.create(full_name="Pemilik Beta", owner_type="company")
+
+        self.owner_a_user = CustomUser.objects.create_user(
+            username="owner_alpha",
+            email="alpha@fishpro.id",
+            password="Password123!",
+            role="owner",
+            owner=self.owner_a,
+        )
+
+        self.captain_a = Captain.objects.create(
+            full_name="Nahkoda Alpha",
+            license_number="LIC-ALPHA-01",
+            owner=self.owner_a,
+        )
+        self.captain_b = Captain.objects.create(
+            full_name="Nahkoda Beta",
+            license_number="LIC-BETA-01",
+            owner=self.owner_b,
+        )
+        self.captain_a_user = CustomUser.objects.create_user(
+            username="capt_alpha",
+            email="capt_alpha@fishpro.id",
+            password="Password123!",
+            role="captain",
+        )
+        self.captain_a.user = self.captain_a_user
+        self.captain_a.save(update_fields=["user"])
+
+        self.captain_unlinked_user = CustomUser.objects.create_user(
+            username="capt_unlinked",
+            email="capt_unlinked@fishpro.id",
+            password="Password123!",
+            role="captain",
+        )
+
+        # Inactive historical ship + active ship for captain_a; active other ship for captain_b
+        self.ship_a_old = Ship.objects.create(
+            name="KM Alpha Lama",
+            registration_number="REG-A-OLD",
+            owner=self.owner_a,
+            captain=self.captain_a,
+            gross_tonnage=Decimal("30.00"),
+            active=False,
+        )
+        self.ship_a = Ship.objects.create(
+            name="KM Alpha Baru",
+            registration_number="REG-A-01",
+            owner=self.owner_a,
+            captain=self.captain_a,
+            gross_tonnage=Decimal("55.00"),
+            active=True,
+        )
+        self.ship_b = Ship.objects.create(
+            name="KM Beta Rahasia",
+            registration_number="REG-B-01",
+            owner=self.owner_b,
+            captain=self.captain_b,
+            gross_tonnage=Decimal("80.00"),
+            active=True,
+        )
+
+        self.species = FishSpecies.objects.create(
+            name="Cakalang",
+            scientific_name="Katsuwonus pelamis",
+        )
+
+        recent_date_a = date.today() - timedelta(days=5)
+        recent_date_b = date.today() - timedelta(days=3)
+
+        self.catch_a = FishCatch.objects.create(
+            ship=self.ship_a,
+            catch_date=recent_date_a,
+            catch_type="pelagic",
+            location_latitude=Decimal("-6.100000"),
+            location_longitude=Decimal("106.800000"),
+        )
+        CatchDetail.objects.create(
+            fish_catch=self.catch_a,
+            fish_species=self.species,
+            quantity=Decimal("120.00"),
+            unit="kg",
+        )
+
+        self.catch_b = FishCatch.objects.create(
+            ship=self.ship_b,
+            catch_date=recent_date_b,
+            catch_type="demersal",
+            location_latitude=Decimal("-7.100000"),
+            location_longitude=Decimal("112.700000"),
+        )
+        CatchDetail.objects.create(
+            fish_catch=self.catch_b,
+            fish_species=self.species,
+            quantity=Decimal("900.00"),
+            unit="kg",
+        )
+
+        # Only ship_b has a blockchain block right now
+        self.block_b = BlockchainBlock.objects.create(
+            data=json.dumps({"ship_registration": "REG-B-01", "ship_name": "KM Beta Rahasia"}),
+            previous_hash="0" * 64,
+            hash="b" * 64,
+            nonce=1,
+        )
+        FishCatchTransaction.objects.create(
+            fish_catch=self.catch_b,
+            block=self.block_b,
+            ship_registration_number=self.ship_b.registration_number,
+            fishing_area_code="WPP-712",
+            fish_species_code="FISH-1",
+            fish_name=self.species.name,
+            quantity=Decimal("900.00"),
+            unit="kg",
+            catch_date=self.catch_b.catch_date,
+        )
+
+        self.capt_client = APIClient()
+        self.capt_client.force_authenticate(user=self.captain_a_user)
+
+    def test_captain_profile_exposes_captain_id_and_dashboard_prefers_active_ship(self):
+        profile_res = self.capt_client.get("/api/auth/profile/")
+        self.assertEqual(profile_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(profile_res.data["profile"]["captain_id"], self.captain_a.id)
+        self.assertEqual(profile_res.data["profile"]["id"], self.captain_a.id)
+
+        dash_res = self.capt_client.get("/api/dashboard/captain/")
+        self.assertEqual(dash_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(dash_res.data["ship"]["id"], self.ship_a.id)
+        # Captain dashboard last_block_hash must match ship_a's block, NOT later ship_b's block_b
+        ship_a_block = (
+            BlockchainBlock.objects.filter(transactions__fish_catch__ship=self.ship_a)
+            .order_by("-index")
+            .first()
+        )
+        self.assertIsNotNone(ship_a_block)
+        self.assertEqual(dash_res.data["blockchain"]["last_block_hash"], ship_a_block.hash)
+        self.assertNotEqual(dash_res.data["blockchain"]["last_block_hash"], self.block_b.hash)
+
+        # Unlinked captain without a vessel sees no ship & None block hash
+        unlinked_client = APIClient()
+        unlinked_client.force_authenticate(user=self.captain_unlinked_user)
+        unlinked_dash = unlinked_client.get("/api/dashboard/captain/")
+        self.assertEqual(unlinked_dash.status_code, status.HTTP_200_OK)
+        self.assertIsNone(unlinked_dash.data["ship"])
+        self.assertIsNone(unlinked_dash.data["blockchain"]["last_block_hash"])
+
+    def test_captain_only_sees_assigned_ships_catches_ai_recommendations_and_blockchain(self):
+        # Ships list & by_captain
+        ships_res = self.capt_client.get("/api/ships/ships/")
+        self.assertEqual(ships_res.status_code, status.HTTP_200_OK)
+        ship_rows = ships_res.data["results"] if isinstance(ships_res.data, dict) else ships_res.data
+        self.assertEqual({s["id"] for s in ship_rows}, {self.ship_a_old.id, self.ship_a.id})
+        self.assertNotIn(self.ship_b.id, [s["id"] for s in ship_rows])
+
+        by_cap_own = self.capt_client.get(
+            f"/api/ships/ships/by_captain/?captain_id={self.captain_a.id}"
+        )
+        self.assertEqual(by_cap_own.status_code, status.HTTP_200_OK)
+        self.assertEqual({s["id"] for s in by_cap_own.data}, {self.ship_a_old.id, self.ship_a.id})
+
+        by_cap_other = self.capt_client.get(
+            f"/api/ships/ships/by_captain/?captain_id={self.captain_b.id}"
+        )
+        self.assertEqual(by_cap_other.status_code, status.HTTP_403_FORBIDDEN)
+
+        other_detail = self.capt_client.get(f"/api/ships/ships/{self.ship_b.id}/")
+        self.assertEqual(other_detail.status_code, status.HTTP_404_NOT_FOUND)
+
+        # AI Recommendations must NOT leak ship_b
+        ai_res = self.capt_client.get("/api/ships/ai-recommendations/")
+        self.assertEqual(ai_res.status_code, status.HTTP_200_OK)
+        self.assertEqual([r["ship_id"] for r in ai_res.data["results"]], [self.ship_a.id])
+
+        # Predict quota blocked for other ship
+        quota_other = self.capt_client.post(
+            "/api/ships/predict-quota/",
+            {"ship_registration_number": self.ship_b.registration_number},
+            format="json",
+        )
+        self.assertEqual(quota_other.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Blockchain blocks & transactions scoped strictly to own ship (never includes ship_b)
+        blocks_res = self.capt_client.get("/api/blockchain/blocks/")
+        self.assertEqual(blocks_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(blocks_res.data), 1)
+        self.assertIn(self.ship_a.registration_number, blocks_res.data[0]["data"])
+        self.assertNotIn(self.ship_b.registration_number, blocks_res.data[0]["data"])
+
+        tx_res = self.capt_client.get("/api/blockchain/transactions/")
+        self.assertEqual(tx_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(tx_res.data), 1)
+        self.assertEqual(tx_res.data[0]["ship_registration_number"], self.ship_a.registration_number)
+
+        # Owner_a only sees ship_a's blockchain blocks/txs, never ship_b's
+        owner_a_client = APIClient()
+        owner_a_client.force_authenticate(user=self.owner_a_user)
+        owner_a_blocks = owner_a_client.get("/api/blockchain/blocks/")
+        self.assertEqual(owner_a_blocks.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(owner_a_blocks.data), 1)
+        self.assertIn(self.ship_a.registration_number, owner_a_blocks.data[0]["data"])
+
+        owner_a_ai = owner_a_client.get("/api/ships/ai-recommendations/")
+        self.assertEqual(owner_a_ai.status_code, status.HTTP_200_OK)
+        self.assertEqual([r["ship_id"] for r in owner_a_ai.data["results"]], [self.ship_a.id])
+
+    def test_captain_and_owner_cannot_create_catches_for_other_ships_or_import_csv(self):
+        # Captain can read ONLY catch_a
+        list_res = self.capt_client.get("/api/catches/fish-catches/")
+        self.assertEqual(list_res.status_code, status.HTTP_200_OK)
+        rows = list_res.data["results"] if isinstance(list_res.data, dict) else list_res.data
+        self.assertEqual([r["id"] for r in rows], [self.catch_a.id])
+
+        # Captain CANNOT create catch on ship_b
+        spoof_catch = self.capt_client.post(
+            "/api/catches/fish-catches-with-details/",
+            {
+                "ship": self.ship_b.registration_number,
+                "catch_date": str(date.today()),
+                "catch_type": "pelagic",
+                "location_latitude": "-6.10",
+                "location_longitude": "106.80",
+                "catch_details": [
+                    {
+                        "fish_species": self.species.id,
+                        "quantity": "50.00",
+                        "unit": "kg",
+                    }
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(spoof_catch.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Captain CAN create catch on own ship_a
+        own_catch = self.capt_client.post(
+            "/api/catches/fish-catches-with-details/",
+            {
+                "ship": self.ship_a.registration_number,
+                "catch_date": str(date.today()),
+                "catch_type": "pelagic",
+                "location_latitude": "-6.10",
+                "location_longitude": "106.80",
+                "catch_details": [
+                    {
+                        "fish_species": self.species.id,
+                        "quantity": "25.00",
+                        "unit": "kg",
+                    }
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(own_catch.status_code, status.HTTP_201_CREATED)
+
+        # Now blockchain endpoints return ship_a's transactions/blocks only, never ship_b's
+        cap_tx = self.capt_client.get("/api/blockchain/transactions/")
+        self.assertEqual(cap_tx.status_code, status.HTTP_200_OK)
+        self.assertGreaterEqual(len(cap_tx.data), 2)
+        self.assertTrue(
+            all(tx["ship_registration_number"] == self.ship_a.registration_number for tx in cap_tx.data)
+        )
+
+        cap_blocks = self.capt_client.get("/api/blockchain/blocks/")
+        self.assertEqual(cap_blocks.status_code, status.HTTP_200_OK)
+        self.assertTrue(
+            all(self.ship_b.registration_number not in blk["data"] for blk in cap_blocks.data)
+        )
+
+        # Unlinked captain sees 0 ships, 0 catches, 0 blockchain blocks
+        unlinked_client = APIClient()
+        unlinked_client.force_authenticate(user=self.captain_unlinked_user)
+        unlinked_ships = unlinked_client.get("/api/ships/ships/")
+        self.assertEqual(unlinked_ships.status_code, status.HTTP_200_OK)
+        u_rows = unlinked_ships.data["results"] if isinstance(unlinked_ships.data, dict) else unlinked_ships.data
+        self.assertEqual(u_rows, [])
+        self.assertEqual(unlinked_client.get("/api/blockchain/blocks/").data, [])
+
+        # Bulk CSV catch import blocked for captain & owner
+        csv_body = {"csv_data": "ship_registration,catch_date\nREG-B-01,2026-06-06\n"}
+        self.assertEqual(
+            self.capt_client.post("/api/catches/fish-catches-with-details/import_csv/", csv_body, format="json").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        owner_a_client = APIClient()
+        owner_a_client.force_authenticate(user=self.owner_a_user)
+        self.assertEqual(
+            owner_a_client.post("/api/catches/fish-catches-with-details/import_csv/", csv_body, format="json").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )

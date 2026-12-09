@@ -68,35 +68,39 @@ API menggunakan sistem autentikasi bawaan Django. Beberapa endpoint dilindungi d
 
 ### 3. Modul Ships (Kapal)
 
-Mengelola kapal penangkap ikan dan atributnya (`ShipSerializer` memvalidasi maksimal 1 kapal aktif per nahkoda dan rentang `year_built` antara `1900` hingga tahun berjalan `+ 1`).
+Mengelola kapal penangkap ikan dan atributnya (`ShipSerializer` memvalidasi maksimal 1 kapal aktif per nahkoda dan rentang `year_built` antara `1900` hingga tahun berjalan `+ 1`). Akses `GET` ter-scope otomatis untuk `owner` (kapal milik sendiri) dan `captain` (kapal yang dinahkodainya), sedangkan `POST`/`PUT`/`PATCH` mengunci kepemilikan `owner` dan nahkoda armadanya.
 
 Endpoint:
 
-- `GET /ships/ships/` - Daftar semua kapal
-- `POST /ships/ships/` - Buat kapal baru
+- `GET /ships/ships/` - Daftar kapal (otomatis terfilter per `owner`/`captain` bila non-admin)
+- `POST /ships/ships/` - Buat kapal baru (memaksa `owner=request.user.owner` untuk peran pemilik)
 - `GET /ships/ships/{id}/` - Ambil kapal tertentu
 - `PUT /ships/ships/{id}/` - Perbarui kapal
 - `PATCH /ships/ships/{id}/` - Perbarui sebagian kapal
 - `DELETE /ships/ships/{id}/` - Hapus kapal
+- `GET /ships/ships/by_owner/?owner_id={id}` - Daftar kapal milik pemilik tertentu (anti-IDOR)
+- `GET /ships/ships/by_captain/?captain_id={id}` - Daftar kapal milik nahkoda tertentu (anti-IDOR)
 - `GET /ships/ships/{id}/catch_reports/` - Dapatkan semua laporan tangkapan untuk kapal tertentu
+- `GET /ships/ai-recommendations/` - Rekomendasi produktivitas kapal (ter-scope untuk `owner`/`captain`)
+- `POST /ships/predict-quota/` - Prediksi kuota kapal AI LSTM + NSGA-III (`owner`/`captain` dibatasi ke kapal tanggung jawabnya)
 - `GET /ships/check-ship/?registration_number={nomor}&role={owner|captain}` - Periksa status pendaftaran kapal (`taken`, `unassigned`, `not_found`)
 - `GET /ships/check-captain/?license_number={lisensi}` - Periksa status akun & lisensi nahkoda (`taken`, `unassigned`, `available`)
-- `POST /ships/ships/import_ships/` - Impor kapal dari CSV
+- `POST /ships/ships/import_ships/` - Impor kapal dari CSV (khusus administrator/staf operasional berizin `ships`)
 
 ### 4. Modul Catches (Tangkapan)
 
-Mengelola laporan dan detail tangkapan ikan
+Mengelola laporan dan detail tangkapan ikan. Pembacaan dan penulisan (`POST`/`PUT`/`PATCH`) untuk `owner` dan `captain` divalidasi hanya untuk kapal milik/pimpinannya masing-masing (`403 Forbidden` bila menyasar kapal lain).
 
 Endpoint:
 
-- `GET /catches/fish-catches/` - Daftar semua laporan tangkapan ikan
+- `GET /catches/fish-catches/` - Daftar semua laporan tangkapan ikan (terfilter per peran)
 - `POST /catches/fish-catches/` - Buat laporan tangkapan ikan baru
 - `GET /catches/fish-catches/{id}/` - Ambil laporan tangkapan ikan tertentu
 - `PUT /catches/fish-catches/{id}/` - Perbarui laporan tangkapan ikan
 - `PATCH /catches/fish-catches/{id}/` - Perbarui sebagian laporan tangkapan ikan
 - `DELETE /catches/fish-catches/{id}/` - Hapus laporan tangkapan ikan
 
-- `GET /catches/catch-details/` - Daftar semua detail tangkapan
+- `GET /catches/catch-details/` - Daftar semua detail tangkapan (terfilter per peran)
 - `POST /catches/catch-details/` - Buat detail tangkapan baru
 - `GET /catches/catch-details/{id}/` - Ambil detail tangkapan tertentu
 - `PUT /catches/catch-details/{id}/` - Perbarui detail tangkapan
@@ -105,7 +109,7 @@ Endpoint:
 
 ### Import Data Tangkapan
 
-- `POST /catches/fish-catches-with-details/import_csv/` - Impor data tangkapan ikan dari CSV via API
+- `POST /catches/fish-catches-with-details/import_csv/` - Impor data tangkapan ikan dari CSV via API (khusus `admin`/`superadmin`/`is_staff`/`is_superuser`)
 - `GET /catches/fish-catches-with-details/download_template/` - Download template CSV untuk import data tangkapan
 
 Management Command untuk Import Data:
@@ -143,11 +147,12 @@ Endpoint:
 - `POST /admin/user-roles/assign_role/` - Menugaskan peran kepada pengguna
 
 - `GET /admin/menus/` - Daftar semua menu aktif
-- `POST /admin/menus/` - Buat menu baru
+- `POST /admin/menus/` - Buat menu baru (menolak URL kanonikal duplikat)
+- `POST /admin/menus/sync-defaults/` - Sinkronkan katalog menu & peran sistem secara idempoten serta gabungkan duplikat
 - `GET /admin/menus/{id}/` - Ambil menu tertentu
 
-- `GET /admin/role-menus/` - Daftar semua penugasan menu peran
-- `POST /admin/role-menus/assign_menu/` - Menugaskan menu kepada peran
+- `GET /admin/role-menus/` - Daftar semua penugasan menu peran (`RoleMenu`); peran `superadmin` mendapat akses penuh sistem secara otomatis, sementara peran lain mengikuti aturan `RoleMenu` (kosong bila belum ditetapkan)
+- `POST /admin/role-menus/assign_menu/` - Menugaskan menu & izin CRUD (`can_view`, `can_create`, `can_edit`, `can_delete`) kepada peran (khusus `IsSuperAdminRole`)
 
 - `GET /admin/admin-users/` - Daftar semua pengguna admin/superadmin
 - `POST /admin/admin-users/register/` - Daftarkan akun admin baru
@@ -355,7 +360,7 @@ Ikan Kakap,Andi,30.0,2.5,Ikan ukuran sedang
 
 **Endpoint**: `POST /ships/ships/import_ships/`
 
-**Deskripsi**: Mengimpor data kapal dari format CSV
+**Deskripsi**: Mengimpor data kapal dari format CSV (khusus `admin`/`superadmin`/`is_staff`/`is_superuser` dengan izin tulis modul `ships`)
 
 **Parameter**:
 
@@ -478,7 +483,7 @@ Import completed. Success: 2, Errors: 0
 
 **Endpoint**: `POST /api/catches/fish-catches-with-details/import_csv/`
 
-**Deskripsi**: Mengimpor data tangkapan ikan dari konten CSV melalui API dengan fitur auto-creation.
+**Deskripsi**: Mengimpor data tangkapan ikan dari konten CSV melalui API dengan fitur auto-creation (khusus `admin`/`superadmin`/`is_staff`/`is_superuser`).
 
 **Headers**:
 ```

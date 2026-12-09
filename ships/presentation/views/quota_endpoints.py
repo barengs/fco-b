@@ -71,6 +71,36 @@ def predict_ship_quota(request):
     prediction_months = validated_data.get('prediction_months', 12)  # type: ignore
     epoch_level = validated_data.get('epoch_level', 5)  # type: ignore
 
+    user = request.user
+    is_privileged = bool(
+        user
+        and (
+            getattr(user, 'role', '') in ('admin', 'superadmin', 'regulator')
+            or user.is_staff
+            or user.is_superuser
+        )
+    )
+    if not is_privileged:
+        from ...models import Ship
+        user_owner = getattr(user, 'owner', None)
+        user_captain = getattr(user, 'captain', None)
+        target_ship = Ship._default_manager.filter(
+            registration_number=ship_registration_number
+        ).first()
+        if target_ship is not None:
+            owns_ship = user_owner is not None and target_ship.owner_id == user_owner.id
+            captains_ship = user_captain is not None and target_ship.captain_id == user_captain.id
+            if not (owns_ship or captains_ship):
+                return Response(
+                    {'error': 'Anda hanya dapat memeriksa prediksi kuota untuk kapal yang menjadi tanggung jawab Anda.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+        elif user_owner is None and user_captain is None:
+            return Response(
+                {'error': 'Anda tidak memiliki akses untuk memprediksi kuota kapal.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
     result = _quota_service.predict_quota_for_ship(
         ship_registration_number=ship_registration_number,
         prediction_months=prediction_months,

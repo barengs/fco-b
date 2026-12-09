@@ -12,11 +12,20 @@ The basic role system uses the [role](file:///Users/ROFI/Develop/proyek/fco_proj
 
 ```python
 USER_ROLE_CHOICES = [
-    ('admin', 'Administrator'),
+    ('superadmin', 'Super Administrator'),
+    ('admin', 'Administrator (Staf)'),
+    ('regulator', 'Regulator'),
     ('owner', 'Pemilik Kapal'),
     ('captain', 'Nahkoda'),
 ]
 ```
+
+### 1b. Canonical Menu Catalog & Strict RBAC Mode (`admin_module/menu_catalog.py`)
+
+- **Super Admin (`superadmin` / `is_superuser`)**: Automatically receives full system-wide access across all active menus (`can_view`, `can_create`, `can_edit`, `can_delete`) and full access on API endpoints.
+- **All other roles (`admin`, `regulator`, `owner`, `captain`, custom roles)**: Strictly driven by explicit database `RoleMenu` assignments (returning an empty `menus` list until configured by Super Admin).
+- **Idempotent Catalog Sync**: `POST /api/admin/menus/sync-defaults/` and migration `0003_sync_canonical_menus_and_roles` ensure system roles and deduplicated canonical menus exist without pre-assigning menus to non-superadmin roles.
+- **Resource Ownership Scoping**: Enabling ship/catch/blockchain permissions for `owner` or `captain` strictly scopes queries and writes to the user's own owned fleet (`owner_id`) or assigned vessel (`captain_id`) rather than exposing all ships across the system.
 
 ### 2. Flexible Role System (admin_module)
 

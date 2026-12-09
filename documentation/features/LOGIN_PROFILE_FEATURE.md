@@ -46,6 +46,8 @@ The profile object in the login response has different structures based on user 
 
 ```json
 {
+  "id": "integer | null",
+  "owner_id": "integer | null",
   "type": "owner",
   "name": "string",
   "owner_type": "string",
@@ -59,6 +61,8 @@ The profile object in the login response has different structures based on user 
 
 ```json
 {
+  "id": "integer | null",
+  "captain_id": "integer | null",
   "type": "captain",
   "name": "string",
   "license_number": "string",

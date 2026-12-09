@@ -60,6 +60,8 @@ class AuthProfileService:
     def _build_captain_dict(user, profile, *, fallback_user_email: bool) -> Dict[str, Any]:
         email = (profile.email or (user.email if fallback_user_email else '') or '') if profile else (user.email or '')
         return {
+            'id': profile.id if profile else None,
+            'captain_id': profile.id if profile else None,
             'type': 'captain',
             'name': profile.full_name if profile else user.username,
             'full_name': profile.full_name if profile else user.username,

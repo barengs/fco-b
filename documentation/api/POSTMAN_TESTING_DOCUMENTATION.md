@@ -165,6 +165,8 @@ Content-Type: application/json
     "roles": ["owner"],
     "auto_lock_minutes": 0,
     "profile": {
+        "id": 1,
+        "owner_id": 1,
         "type": "owner",
         "name": "Budi Santoso",
         "owner_type": "individual",
@@ -203,6 +205,8 @@ Content-Type: application/json
     "roles": ["captain"],
     "auto_lock_minutes": 15,
     "profile": {
+        "id": 2,
+        "captain_id": 2,
         "type": "captain",
         "name": "Andi Wijaya",
         "license_number": "LIC2",
@@ -316,7 +320,7 @@ Authorization: Token <your_auth_token>
 ```
 
 #### 4.3 Import Kapal dari CSV
-**Endpoint:** `POST /ships/ships/import_ships/`
+**Endpoint:** `POST /ships/ships/import_ships/` *(Khusus Administrator / Staf Operasional berizin modul `ships`)*
 
 **Headers:**
 ```
@@ -721,7 +725,7 @@ Authorization: Token <your_auth_token>
 ### 8. PREDIKSI KUOTA KAPAL (AI/ML)
 
 #### 8.1 Prediksi Kuota Kapal
-**Endpoint:** `POST /ships/predict-quota/`
+**Endpoint:** `POST /ships/predict-quota/` *(Admin/Regulator bebas memilih kapal; `owner`/`captain` dibatasi ke kapal miliknya/pimpinannya — `403` untuk kapal lain)*
 
 **Headers:**
 ```
@@ -946,7 +950,7 @@ Authorization: Token <your_auth_token>
 ### 9. REKOMENDASI AI KAPAL
 
 #### 9.1 Rekomendasi Kapal Terbaik
-**Endpoint:** `GET /ships/ai-recommendations/?time_period=180&fish_species=1&top_n=5`
+**Endpoint:** `GET /ships/ai-recommendations/?time_period=180&fish_species=1&top_n=5` *(Ter-scope ke kapal milik `owner` / kapal yang dinahkodai `captain` bila bukan admin/regulator)*
 
 **Headers:**
 ```
@@ -1005,7 +1009,7 @@ Authorization: Token <your_auth_token>
 ```
 
 #### 10.2 Daftar Transaksi Blockchain
-**Endpoint:** `GET /blockchain/transactions/`
+**Endpoint:** `GET /blockchain/transactions/` *(Ter-scope ke transaksi kapal milik `owner` / dipimpin `captain` bila bukan admin/regulator)*
 
 **Headers:**
 ```
@@ -1040,7 +1044,7 @@ Authorization: Token <your_auth_token>
 ```
 
 #### 10.3 Daftar Blok Blockchain
-**Endpoint:** `GET /blockchain/blocks/`
+**Endpoint:** `GET /blockchain/blocks/` *(Ter-scope ke blok yang memuat transaksi kapal milik `owner` / dipimpin `captain` bila bukan admin/regulator)*
 
 **Headers:**
 ```

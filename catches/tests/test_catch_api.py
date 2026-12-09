@@ -30,11 +30,13 @@ class FishCatchAPITestCase(TestCase):
         Owner = apps.get_model('owners', 'Owner')
         Captain = apps.get_model('owners', 'Captain')
 
-        # Create owner
+        # Create owner and link to test user
         self.owner = Owner.objects.create(
             full_name='Test Owner',
             owner_type='individual'
         )
+        self.user.owner = self.owner
+        self.user.save(update_fields=['owner'])
 
         # Create captain
         self.captain = Captain.objects.create(
@@ -111,11 +113,13 @@ class FishCatchWithDetailsAPITestCase(TestCase):
         Captain = apps.get_model('owners', 'Captain')
         FishSpecies = apps.get_model('fish', 'FishSpecies')
 
-        # Create owner
+        # Create owner and link to test user
         self.owner = Owner.objects.create(
             full_name='Test Owner',
             owner_type='individual'
         )
+        self.user.owner = self.owner
+        self.user.save(update_fields=['owner'])
 
         # Create captain
         self.captain = Captain.objects.create(

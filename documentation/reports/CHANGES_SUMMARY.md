@@ -163,3 +163,17 @@ Perubahan ini:
 - Menambahkan field `auto_lock_minutes` (`PositiveIntegerField(default=0)`) pada model `CustomUser` di `owners/models.py` (migrasi `owners/migrations/0003_customuser_auto_lock_minutes.py`) untuk menyimpan batas waktu tidak aktif (*idle timeout*, `0–1440` menit; `0` = nonaktif) per akun secara terpusat di database.
 - Memperluas `ProfileUpdateSerializer`, `AuthApplicationService` (`get_user_profile`, `update_user_profile`, `_create_login_response`, `_build_profile_response`), serta schema/response `GET`/`PATCH /api/auth/profile/` dan `POST /api/auth/login/` agar menyertakan dan memvalidasi `auto_lock_minutes`.
 - Menambahkan pengujian unit `test_auto_lock_minutes_persisted_in_profile_and_login` pada `authentication/tests_profile.py`.
+
+## 6. RBAC Ketat & Isolasi Data Lintas Modul untuk Pemilik Kapal dan Nahkoda
+- **Katalog Menu Kanonikal & RBAC Ketat (`admin_module/menu_catalog.py`, `admin_module/migrations/0003_sync_canonical_menus_and_roles.py`, `rbac_views.py`)**:
+  - `superadmin` memegang kendali penuh sistem otomatis ke seluruh menu aktif dan operasi API, sementara `admin`, `regulator`, `owner`, `captain`, dan peran kustom mengikuti aturan eksplisit `RoleMenu` (kosong bila belum ditetapkan).
+  - Menambahkan endpoint idempoten `POST /api/admin/menus/sync-defaults/` dan pencegahan URL menu duplikat lintas prefix (`/admin/*` vs `/staff/*`).
+- **Penguncian Kepemilikan Kapal (`ships/presentation/views/ship_viewset.py`)**:
+  - Menambahkan `_resolve_owner_scope()`, `perform_create()`, dan `perform_update()` agar pengguna non-admin (`owner`) tidak dapat memalsukan pemilik/nahkoda armada lain dan pemilik otomatis dikunci ke `request.user.owner`.
+  - Memperbaiki isolasi `by_owner` agar pengguna non-privileged hanya menyaring `owner_id=user.owner.id` (mencegah tabrakan `owner.id` vs `owner__user_id`), serta membatasi `import_ships` hanya untuk admin/staf operasional berizin `ships`.
+- **Isolasi Nahkoda & Pemilik Lintas Modul (`ships/`, `catches/`, `blockchain/`, `authentication/`)**:
+  - Membatasi `GET /api/ships/ai-recommendations/` dan `POST /api/ships/predict-quota/` sesuai tanggung jawab `owner`/`captain`.
+  - Memfilter `GET /api/blockchain/blocks/` dan `GET /api/blockchain/transactions/` serta `last_block_hash` pada `get_captain_dashboard_summary` (yang kini juga memprioritaskan kapal aktif `order_by('-active', '-id')`) ke kapal milik/pimpinan pengguna.
+  - Menambahkan validasi `_assert_catch_ship_allowed()` pada `FishCatchViewSet`, `CatchDetailViewSet`, dan `FishCatchWithDetailsViewSet`, serta membatasi `import_csv` hanya untuk admin/staf operasional.
+  - Menambahkan `id` & `captain_id` pada `_build_captain_dict` di `authentication/application/profile_service.py` agar resolusi kapal nahkoda berjalan presisi berbasis ID.
+  - Menambahkan `ShipOwnerScopingTests` dan `CaptainAndOwnerCrossModuleScopingTests` di `ships/tests/test_ship_validation.py`.

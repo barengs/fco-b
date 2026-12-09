@@ -139,12 +139,26 @@ Mendaftarkan akun baru berdasarkan peran (*Role*): `owner`, `captain`, `admin`, 
   "user_as": "captain",
   "auto_lock_minutes": 15,
   "profile": {
+    "id": 2,
+    "captain_id": 2,
+    "type": "captain",
     "name": "Budi Santoso",
     "full_name": "Budi Santoso",
     "license_number": "LIC14",
     "role": "captain",
     "auto_lock_minutes": 15
-  }
+  },
+  "menus": [
+    {
+      "name": "Kapal Saya",
+      "url": "/captain/ship",
+      "icon": "Ship",
+      "can_view": true,
+      "can_create": false,
+      "can_edit": false,
+      "can_delete": false
+    }
+  ]
 }
 ```
 
@@ -155,9 +169,12 @@ Mendaftarkan akun baru berdasarkan peran (*Role*): `owner`, `captain`, `admin`, 
 ### A. Daftar Semua Kapal
 - **Metode**: `GET`
 - **URL**: `/api/ships/ships/`
+- **Isolasi Data Peran**:
+  - `admin`, `superadmin`, `regulator`: melihat seluruh kapal.
+  - `owner`: otomatis ter-scope ke kapal miliknya (`owner_id=user.owner.id`); endpoint `by_owner` menolak `owner_id` milik pihak lain (`403`).
+  - `captain`: otomatis ter-scope ke kapal yang dinahkodainya (`captain_id=user.captain.id`); endpoint `by_captain` menolak `captain_id` nahkoda lain (`403`).
 - **Parameter Query (Opsional)**:
   - `search`: Filter teks untuk nama kapal atau nomor registrasi SIPI.
-  - `owner_id`: Filter kapal milik pemilik tertentu.
 - **Autentikasi**: `Token`
 
 #### Response Sukses (`200 OK`)
@@ -194,7 +211,10 @@ Mendaftarkan akun baru berdasarkan peran (*Role*): `owner`, `captain`, `admin`, 
 ### B. Pendaftaran Kapal Baru
 - **Metode**: `POST`
 - **URL**: `/api/ships/ships/`
-- **Autentikasi**: `Token` (Admin / Owner)
+- **Autentikasi**: `Token` (`admin` / `superadmin` / `owner` dengan izin tulis)
+- **Aturan Kepemilikan**:
+  - Pengguna `owner` otomatis dikunci ke `owner=request.user.owner`, dilarang menentukan `owner` lain (`403 Forbidden`), serta dilarang menunjuk nahkoda milik pemilik lain (`403 Forbidden`).
+  - Akun non-admin tanpa profil `Owner` (termasuk `captain`) tidak dapat mendaftarkan kapal (`403 Forbidden`).
 
 #### Request Body (JSON)
 ```json
@@ -238,7 +258,7 @@ Menghitung rekomendasi kuota lestari berbasis deret waktu tangkapan historis (LS
 
 - **Metode**: `POST`
 - **URL**: `/api/ships/predict-quota/`
-- **Autentikasi**: `Token` (Regulator / Admin)
+- **Autentikasi**: `Token` (`regulator` / `admin` / `superadmin`, atau `owner` & `captain` khusus untuk kapal yang menjadi tanggung jawabnya; akses lintas kapal ditolak `403 Forbidden`)
 
 #### Request Body (JSON)
 ```json
@@ -412,7 +432,7 @@ Mentautkan berat timbangan fisik ke kapal pembongkar, memotong kuota tahunan kap
 ### A. Buat Laporan Tangkapan Manual Lengkap (Multi-Spesies)
 - **Metode**: `POST`
 - **URL**: `/api/catches/fish-catches-with-details/`
-- **Autentikasi**: `Token`
+- **Autentikasi**: `Token` (`admin` / `superadmin` / `regulator`, atau `owner` / `captain` dengan izin `RoleMenu` dan khusus untuk kapal miliknya/pimpinannya; lintas kapal ditolak `403 Forbidden`)
 
 #### Request Body (JSON)
 ```json
@@ -503,7 +523,7 @@ Mentautkan berat timbangan fisik ke kapal pembongkar, memotong kuota tahunan kap
 ### B. Ambil Semua Blok Rantai
 - **Metode**: `GET`
 - **URL**: `/api/blockchain/blocks/`
-- **Autentikasi**: `Token`
+- **Autentikasi**: `Token` (`admin` / `superadmin` / `regulator` melihat seluruh blok; `owner` dan `captain` hanya melihat blok milik kapalnya masing-masing)
 
 #### Response Sukses (`200 OK`)
 ```json
@@ -532,7 +552,7 @@ Mentautkan berat timbangan fisik ke kapal pembongkar, memotong kuota tahunan kap
 ### C. Ambil Transaksi Tangkapan Tersegel
 - **Metode**: `GET`
 - **URL**: `/api/blockchain/transactions/`
-- **Autentikasi**: `Token`
+- **Autentikasi**: `Token` (`admin` / `superadmin` / `regulator` melihat seluruh transaksi; `owner` dan `captain` hanya melihat transaksi kapalnya masing-masing)
 
 #### Response Sukses (`200 OK`)
 ```json
@@ -599,7 +619,8 @@ Endpoint untuk mengunggah berkas data massal:
 | **Wilayah (WPP)** | `POST /api/regions/fishing-areas/import_areas/` | `nama,code,deskripsi` | `template_impor_wpp_nri.csv` |
 | **Spesies Ikan** | `POST /api/fish/fish-species/import_species/` | `name,scientific_name,description` | `template_impor_spesies_ikan.csv` |
 | **Sampel Ikan** | `POST /api/fish/fish/import_fish/` | `nama_jenis,nama_ikan,berat_kg,catatan` | `template_impor_sampel_timbangan_ikan.csv` |
-| **Kapal Armada** | `POST /api/ships/ships/import_ships/` | `name,registration_number,owner_name,...` | `template_impor_kapal_armada.csv` |
+| **Kapal Armada** | `POST /api/ships/ships/import_ships/` *(Admin/Staf)* | `name,registration_number,owner_name,...` | `template_impor_kapal_armada.csv` |
+| **Laporan Tangkapan** | `POST /api/catches/fish-catches-with-details/import_csv/` *(Admin/Staf)* | `ship_registration,catch_date,fish_species_name,...` | `catch_data_import_template.csv` |
 
 #### Format Body Impor (`multipart/form-data`)
 - `csv_file`: Berkas CSV atau Excel (.xlsx) dengan encoding UTF-8.

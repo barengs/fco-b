@@ -225,7 +225,7 @@ Menyediakan agregasi KPI dan analitik instan tanpa komputasi berulang di sisi fr
 * `GET /api/dashboard/admin/` — KPI nasional (total kapal, pemilik, volume tangkap kg, estimasi PNBP), deret waktu grafik bulanan aktual & prediksi AI, sebaran WPP, top 5 kapal kuota kritis, dan status blockchain. *(Akses: Admin & Superadmin)*
 * `GET /api/dashboard/regulator/` — Total armada diawasi, radar kepatuhan kuota, jumlah kapal kategori waspada/kritis, status timbangan IoT aktif, dan audit blockchain. *(Akses: Regulator & Admin)*
 * `GET /api/dashboard/owner/` — KPI armada milik pengguna, sisa kuota rata-rata kapal, total tagihan PNBP berjalan, daftar status operasional kapal dan nahkoda. *(Akses: Owner & Admin)*
-* `GET /api/dashboard/captain/` — Spesifikasi teknis kapal yang dinahkodai, kuota tahun aktif (terpakai vs tersisa), 5 riwayat tangkapan tersegel terakhir. *(Akses: Captain & Admin)*
+* `GET /api/dashboard/captain/` — Spesifikasi teknis kapal aktif yang dinahkodai (`order_by('-active', '-id')`), kuota tahun aktif (terpakai vs tersisa), 5 riwayat tangkapan tersegel, serta `last_block_hash` khusus kapal tersebut. *(Akses: Captain & Admin)*
 * `GET /api/dashboard/wpp-potential/` — Peringkat dan rekomendasi teratas seluruh 11 WPP NRI berdasarkan model ganda `RandomForestRegressor` (popularitas trip + CPUE) dengan *cold-start fallback* (`historical_aggregation_fallback`). *(Akses: Seluruh peran terautentikasi)*
 
 ### C. Notifikasi Real-Time, Siklus Akun & Endpoint Dropdown (`/api/notifications/`, `/api/auth/`, `/api/owners/`, `/api/regions/`)
@@ -235,23 +235,24 @@ Menyediakan agregasi KPI dan analitik instan tanpa komputasi berulang di sisi fr
 *(Catatan pengujian lokal dengan SQLite: pastikan `DEBUG=True USE_SQLITE=True` aktif saat menjalankan `manage.py check` atau `manage.py test` apabila PostgreSQL lokal tidak berjalan dan `SECRET_KEY` produksi belum disetel).*
 
 ### C. Manajemen Kapal & Kuota AI (`/api/ships/`)
-* `GET /api/ships/ships/` — Daftar seluruh kapal (mendukung filter `owner_id`, `captain_id`, dan pencarian).
-* `POST /api/ships/ships/` — Registrasi kapal baru (nama, nomor registrasi, GT, dimensi, izin).
-* `GET /api/ships/ships/{id}/` — Detail data kapal beserta riwayat kuota tahun berjalan.
+* `GET /api/ships/ships/` — Daftar kapal (otomatis ter-scope ke kapal milik sendiri untuk `owner`, kapal yang dinahkodai untuk `captain`, dan seluruh armada untuk `admin`/`superadmin`/`regulator`; mendukung filter pencarian).
+* `POST /api/ships/ships/` — Registrasi kapal baru (nama, nomor registrasi, GT, dimensi, izin). Untuk `owner`, kepemilikan kapal otomatis dikunci ke akun pembuat dan hanya bisa memilih nahkoda armadanya sendiri.
+* `GET /api/ships/ships/{id}/` — Detail data kapal beserta riwayat kuota tahun berjalan (dijaga `IsShipOwnerOrAdmin` anti-IDOR).
+* `GET /api/ships/ships/by_owner/` & `by_captain/` — Daftar kapal terfilter pemilik/nahkoda (tervalidasi anti-IDOR; pengguna non-privileged hanya bisa mengambil data miliknya sendiri).
 * `GET /api/ships/ships/download_template/` — Unduh template CSV resmi untuk import massal armada kapal.
-* `POST /api/ships/ships/import_ships/` — Impor massal data kapal via CSV (otomatis membuat pemilik/nahkoda jika belum terdaftar).
+* `POST /api/ships/ships/import_ships/` — Impor massal data kapal via CSV (khusus administrator/staf operasional berizin `ships`, ditolak `403` untuk `owner`, `captain`, dan `regulator`).
 * `GET /api/ships/check-ship/?registration_number={no}` — Pemeriksaan cepat status validasi nomor registrasi kapal.
-* `GET /api/ships/ai-recommendations/` — Rekomendasi armada berkinerja terbaik berbasis evaluasi produktivitas historis.
-* `POST /api/ships/predict-quota/` — Prediksi kuota bulanan kapal berbasis kombinasi model LSTM & NSGA-III.
+* `GET /api/ships/ai-recommendations/` — Rekomendasi armada berkinerja terbaik berbasis evaluasi produktivitas historis (otomatis ter-scope per pemilik/nahkoda).
+* `POST /api/ships/predict-quota/` — Prediksi kuota bulanan kapal berbasis kombinasi model LSTM & NSGA-III (`owner`/`captain` hanya diizinkan mengakses kapal yang menjadi tanggung jawabnya).
 * `POST /api/ships/regulator/manual-quota/` — Alokasi atau penyesuaian kuota manual tahunan oleh regulator.
 
 ### D. Laporan Tangkapan & Analitik PNBP (`/api/catches/`)
-* `GET /api/catches/fish-catches/` — Daftar laporan tangkapan (mendukung filter tanggal dan kapal).
-* `POST /api/catches/fish-catches/` — Buat laporan tangkapan baru.
-* `GET /api/catches/fish-catches-with-details/` — Ambil data laporan tangkapan lengkap bersama rincian spesies, berat, dan kalkulasi PNBP.
-* `POST /api/catches/fish-catches-with-details/` — Kirim satu tangkapan beserta detail multi-spesies sekaligus dalam satu transaksi atomik.
+* `GET /api/catches/fish-catches/` — Daftar laporan tangkapan (mendukung filter tanggal dan kapal; otomatis ter-scope ke kapal `owner`/`captain`).
+* `POST /api/catches/fish-catches/` — Buat laporan tangkapan baru (untuk `owner`/`captain` hanya diizinkan pada kapal miliknya/pimpinannya).
+* `GET /api/catches/fish-catches-with-details/` — Ambil data laporan tangkapan lengkap bersama rincian spesies, berat, dan kalkulasi PNBP (ter-scope per pemilik/nahkoda).
+* `POST /api/catches/fish-catches-with-details/` — Kirim satu tangkapan beserta detail multi-spesies sekaligus dalam satu transaksi atomik (tervalidasi kepemilikan/nahkoda kapal).
 * `GET /api/catches/fish-catches/download_template/` — Unduh template CSV impor tangkapan ikan.
-* `POST /api/catches/fish-catches/import_csv/` — Impor data tangkapan massal dari CSV (mendukung mode dry-run).
+* `POST /api/catches/fish-catches/import_csv/` — Impor data tangkapan massal dari CSV dengan mode dry-run (khusus administrator/staf operasional berwenang).
 * `POST /api/catches/pnbp/predict/` — Jalankan pipeline prediksi PNBP masa depan (4 metode ensemble).
 * `GET /api/catches/pnbp/history/` — Ambil data time-series historis penerimaan PNBP dari database.
 * `GET /api/catches/pnbp/latest-predictions/` — Dapatkan hasil ramalan PNBP terbaru yang tersimpan.
@@ -267,8 +268,8 @@ Menyediakan agregasi KPI dan analitik instan tanpa komputasi berulang di sisi fr
 
 ### F. Integritas Data & Rantai Blok (`/api/blockchain/`)
 * `GET /api/blockchain/status/` — Memeriksa validitas matematis seluruh rantai blok (*chain integrity check*) dan total blok/transaksi.
-* `GET /api/blockchain/blocks/` — Mengambil daftar blok dalam rantai (termasuk index, timestamp, hash, previous_hash, data payload, dan nonce Proof-of-Work).
-* `GET /api/blockchain/transactions/` — Daftar riwayat transaksi tangkapan yang telah disegel ke dalam rantai blok.
+* `GET /api/blockchain/blocks/` — Mengambil daftar blok dalam rantai (index, timestamp, hash, previous_hash, data payload, nonce Proof-of-Work). Otomatis ter-scope ke blok kapal milik sendiri untuk `owner` dan kapal yang dinahkodai untuk `captain`.
+* `GET /api/blockchain/transactions/` — Daftar riwayat transaksi tangkapan yang telah disegel ke dalam rantai blok (ter-scope per pemilik/nahkoda untuk pengguna non-admin).
 
 ### G. Master Data Wilayah & Spesies Ikan
 * `/api/regions/fishing-areas/` — CRUD Wilayah Pengelolaan Perikanan (WPPNRI 571 s.d. 718).
@@ -280,7 +281,8 @@ Menyediakan agregasi KPI dan analitik instan tanpa komputasi berulang di sisi fr
 
 ### H. Tata Kelola Hak Akses Administrasi (`/api/admin/`)
 * `/api/admin/roles/` — Manajemen peran sistem (*Role-Based Access Control*).
-* `/api/admin/menus/` & `/api/admin/role-menus/` — Konfigurasi dinamis hak akses menu navigasi frontend per peran.
+* `/api/admin/menus/` & `POST /api/admin/menus/sync-defaults/` — Manajemen katalog menu navigasi dan sinkronisasi idempoten menu kanonikal/peran sistem (menggabungkan entri duplikat tanpa memaksa izin pada peran non-superadmin).
+* `/api/admin/role-menus/` — Konfigurasi dinamis hak akses menu (`can_view`, `can_create`, `can_edit`, `can_delete`) per peran; `superadmin` memegang kendali penuh sistem otomatis sedangkan peran lain mengikuti aturan `RoleMenu` (kosong bila belum diatur).
 * `/api/admin/admin-users/` — Manajemen profil staf administrator.
 * `POST /api/admin/admin-users/register_regulator/` — Registrasi akun petugas pengawas/regulator pelabuhan baru oleh admin.
 
@@ -418,7 +420,7 @@ Memastikan keabsahan autentikasi, impor file, proteksi Anti-IDOR, dan kalkulasi:
 ```bash
 USE_SQLITE=1 python manage.py test --verbosity=1
 ```
-*(Seluruh 30/30 unit test harus berstatus `OK` tanpa failure maupun error).*
+*(Seluruh unit test — 92+ skenario — harus berstatus `OK` tanpa failure maupun error).*
 
 ### 2. Validasi Integritas Sistem Django
 ```bash

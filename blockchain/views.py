@@ -17,6 +17,18 @@ _blockchain_service = BlockchainApplicationService()
 logger = logging.getLogger(__name__)
 
 
+def _is_privileged_chain_viewer(user) -> bool:
+    return bool(
+        user
+        and user.is_authenticated
+        and (
+            getattr(user, 'role', '') in ('admin', 'superadmin', 'regulator')
+            or user.is_staff
+            or user.is_superuser
+        )
+    )
+
+
 @extend_schema(
     tags=['Blockchain'],
     summary='Get Blockchain Status',
@@ -45,9 +57,19 @@ def blockchain_status(request):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def blockchain_transactions(request):
-    """Get all fish catch transactions recorded in the blockchain"""
+    """Get fish catch transactions recorded in the blockchain (scoped for owners/captains)"""
     try:
         transactions = _blockchain_service.get_transactions_queryset()
+        user = request.user
+        if not _is_privileged_chain_viewer(user):
+            user_owner = getattr(user, 'owner', None)
+            user_captain = getattr(user, 'captain', None)
+            if user_owner is not None:
+                transactions = transactions.filter(fish_catch__ship__owner_id=user_owner.id)
+            elif user_captain is not None:
+                transactions = transactions.filter(fish_catch__ship__captain_id=user_captain.id)
+            else:
+                transactions = transactions.none()
         serializer = FishCatchTransactionSerializer(transactions, many=True)
         return Response(serializer.data)
     except Exception:
@@ -66,9 +88,23 @@ def blockchain_transactions(request):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def blockchain_blocks(request):
-    """Get all blocks in the blockchain"""
+    """Get blocks in the blockchain (scoped to own vessel blocks for owners/captains)"""
     try:
         blocks = _blockchain_service.get_blocks_queryset()
+        user = request.user
+        if not _is_privileged_chain_viewer(user):
+            user_owner = getattr(user, 'owner', None)
+            user_captain = getattr(user, 'captain', None)
+            if user_owner is not None:
+                blocks = blocks.filter(
+                    transactions__fish_catch__ship__owner_id=user_owner.id
+                ).distinct()
+            elif user_captain is not None:
+                blocks = blocks.filter(
+                    transactions__fish_catch__ship__captain_id=user_captain.id
+                ).distinct()
+            else:
+                blocks = blocks.none()
         serializer = BlockchainBlockSerializer(blocks, many=True)
         return Response(serializer.data)
     except Exception:
