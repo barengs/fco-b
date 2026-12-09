@@ -253,6 +253,10 @@ class MenuViewSet(viewsets.ModelViewSet):
     serializer_class = MenuSerializer
     permission_classes = [IsSuperAdminRole]
 
+    def list(self, request, *args, **kwargs):
+        ensure_canonical_menus_and_roles()
+        return super().list(request, *args, **kwargs)
+
     @action(detail=False, methods=['post'], url_path='sync-defaults')
     def sync_defaults(self, request):
         """Synchronize canonical frontend menus and merge duplicate URL rows."""
