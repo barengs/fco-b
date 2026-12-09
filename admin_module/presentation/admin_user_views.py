@@ -7,7 +7,7 @@ import logging
 from django.contrib.auth.hashers import make_password
 from django.db.models import Q
 from drf_spectacular.utils import extend_schema, extend_schema_view
-from rest_framework import status, viewsets
+from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
@@ -15,6 +15,7 @@ from owners.models import CustomUser
 from ..serializers import (
     AdminRegistrationSerializer,
     AdminUserSerializer,
+    AdminUserUpdateSerializer,
     RegulatorRegistrationResponseSerializer,
     RegulatorRegistrationSerializer,
 )
@@ -50,7 +51,13 @@ logger = logging.getLogger(__name__)
         },
     ),
 )
-class AdminUserViewSet(viewsets.ReadOnlyModelViewSet):
+class AdminUserViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.UpdateModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
     """ViewSet for managing superadmin, staff/admin, and regulator users"""
 
     queryset = CustomUser.objects.filter(
@@ -58,6 +65,71 @@ class AdminUserViewSet(viewsets.ReadOnlyModelViewSet):
     )  # type: ignore
     serializer_class = AdminUserSerializer
     permission_classes = [IsAdminRole]
+
+    def get_permissions(self):
+        if self.action in ('update', 'partial_update', 'destroy'):
+            return [IsSuperAdminRole()]
+        return super().get_permissions()
+
+    def _revoke_tokens(self, target_user):
+        from rest_framework.authtoken.models import Token
+
+        Token.objects.filter(user=target_user).delete()
+        try:
+            from authentication.infrastructure.token_service import TokenService
+
+            TokenService.revoke_user_tokens(target_user)
+        except Exception:
+            logger.debug("TokenService revoke skipped for user %s", target_user.pk)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+
+        raw_active = request.data.get('is_active')
+        if (
+            instance.pk == request.user.pk
+            and raw_active is not None
+            and (
+                raw_active is False
+                or str(raw_active).strip().lower() in ('false', '0', 'no')
+            )
+        ):
+            return Response(
+                {'error': 'Tidak dapat menonaktifkan akun Anda sendiri.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        serializer = AdminUserUpdateSerializer(
+            instance,
+            data=request.data,
+            partial=partial,
+        )
+        serializer.is_valid(raise_exception=True)
+        updated_user = serializer.save()
+
+        if not updated_user.is_active:
+            self._revoke_tokens(updated_user)
+
+        return Response(
+            AdminUserSerializer(updated_user).data,
+            status=status.HTTP_200_OK,
+        )
+
+    def partial_update(self, request, *args, **kwargs):
+        kwargs['partial'] = True
+        return self.update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.pk == request.user.pk:
+            return Response(
+                {'error': 'Tidak dapat menghapus akun Anda sendiri.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        self._revoke_tokens(instance)
+        instance.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     def get_queryset(self):
         qs = CustomUser.objects.select_related('admin_profile').filter(

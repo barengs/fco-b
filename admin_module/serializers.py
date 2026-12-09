@@ -212,3 +212,70 @@ class AdminRegistrationSerializer(serializers.ModelSerializer):
             )
         
         return user
+
+
+class AdminUserUpdateSerializer(serializers.Serializer):
+    """Serializer for updating superadmin, staff/admin, or regulator user accounts."""
+
+    email = serializers.EmailField(required=False, allow_blank=True)
+    password = serializers.CharField(
+        write_only=True,
+        required=False,
+        allow_blank=True,
+        min_length=8,
+    )
+    is_active = serializers.BooleanField(required=False)
+    full_name = serializers.CharField(max_length=200, required=False, allow_blank=True)
+    phone = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    department = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    position = serializers.CharField(max_length=100, required=False, allow_blank=True)
+
+    def validate_email(self, value):
+        cleaned = (value or '').strip()
+        if not cleaned:
+            return ''
+        qs = CustomUser.objects.filter(email__iexact=cleaned)
+        if self.instance is not None:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError('Email sudah digunakan akun lain.')
+        return cleaned
+
+    def update(self, instance, validated_data):
+        user_fields = []
+        if 'email' in validated_data:
+            instance.email = validated_data['email']
+            user_fields.append('email')
+        if 'is_active' in validated_data:
+            instance.is_active = validated_data['is_active']
+            user_fields.append('is_active')
+        password = validated_data.get('password')
+        if password:
+            instance.set_password(password)
+            user_fields.append('password')
+        if user_fields:
+            instance.save(update_fields=user_fields)
+
+        profile_keys = ('full_name', 'phone', 'department', 'position', 'email')
+        if any(k in validated_data for k in profile_keys):
+            profile, _ = AdminProfile.objects.get_or_create(
+                user=instance,
+                defaults={
+                    'full_name': instance.username,
+                    'email': instance.email or '',
+                },
+            )
+            profile_fields = []
+            for key in ('full_name', 'phone', 'department', 'position'):
+                if key in validated_data:
+                    setattr(profile, key, validated_data[key])
+                    profile_fields.append(key)
+            if 'email' in validated_data:
+                profile.email = validated_data['email']
+                profile_fields.append('email')
+            if profile_fields:
+                profile.save(update_fields=profile_fields)
+            instance.admin_profile = profile
+
+        return instance
+

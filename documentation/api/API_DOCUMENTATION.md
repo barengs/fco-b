@@ -155,6 +155,9 @@ Endpoint:
 - `POST /admin/role-menus/assign_menu/` - Menugaskan menu & izin CRUD (`can_view`, `can_create`, `can_edit`, `can_delete`) kepada peran (khusus `IsSuperAdminRole`)
 
 - `GET /admin/admin-users/` - Daftar pengguna sistem (`superadmin`, `admin`, `regulator`; mendukung filter `?role=superadmin|admin|regulator` dan `?search=...`)
+- `GET /admin/admin-users/{id}/` - Detail akun pengguna sistem
+- `PATCH /admin/admin-users/{id}/` - Perbarui profil, kata sandi opsional, atau status aktif akun sistem (khusus `IsSuperAdminRole`; tidak bisa menonaktifkan diri sendiri)
+- `DELETE /admin/admin-users/{id}/` - Hapus akun sistem beserta pencabutan token (khusus `IsSuperAdminRole`; tidak bisa menghapus diri sendiri)
 - `POST /admin/admin-users/register/` - Daftarkan akun admin/superadmin baru
 - `POST /admin/admin-users/register_regulator/` - Daftarkan akun regulator baru (`IsAdminRole`: `admin` & `superadmin`)
 - `GET /admin/admin-users/pending-accounts/` - Daftar akun `owner` & `captain` beserta `account_status` (`active`, `pending`, `inactive`; mendukung `?all=true|false`, khusus `IsSuperAdminRole`)

@@ -59,7 +59,7 @@ Status code: 401
 ## Permissions
 
 - `GET /api/admin/admin-users/`, `POST /api/admin/admin-users/register/`, dan `POST /api/admin/admin-users/register_regulator/`: Memerlukan `IsAdminRole` (`admin`, `superadmin`, `is_staff`, atau `is_superuser`). Registrasi akun dengan peran `superadmin` hanya diizinkan oleh `IsSuperAdminRole`.
-- `GET /api/admin/admin-users/pending-accounts/` & `POST /api/admin/admin-users/{id}/set-active/`: Khusus **`IsSuperAdminRole`** (`superadmin` / `is_superuser`).
+- `PATCH /api/admin/admin-users/{id}/`, `PUT /api/admin/admin-users/{id}/`, `DELETE /api/admin/admin-users/{id}/`, `GET /api/admin/admin-users/pending-accounts/`, & `POST /api/admin/admin-users/{id}/set-active/`: Khusus **`IsSuperAdminRole`** (`superadmin` / `is_superuser`). Super Admin tidak diperbolehkan menghapus atau menonaktifkan akunnya sendiri (`400 Bad Request`).
 
 ---
 

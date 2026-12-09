@@ -135,3 +135,58 @@ class AdminUserViewSetTest(TestCase):
             'reg_baru',
             {r['username'] for r in self._extract_results(list_res.data)},
         )
+
+    def test_superadmin_can_retrieve_update_and_delete_staff_user(self):
+        """SuperAdmin can view detail, update profile/status, and delete staff/regulator accounts."""
+        self.client.force_authenticate(user=self.superadmin_user)
+        detail_url = reverse('adminuser-detail', args=[self.admin_user.id])
+
+        # Read detail
+        get_res = self.client.get(detail_url)
+        self.assertEqual(get_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(get_res.data['username'], 'admin')
+
+        # Update profile & deactivate
+        patch_res = self.client.patch(
+            detail_url,
+            {
+                'full_name': 'Staf Pelabuhan Updated',
+                'phone': '08123456789',
+                'department': 'Dermaga Utara',
+                'is_active': False,
+            },
+            format='json',
+        )
+        self.assertEqual(patch_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(patch_res.data['admin_profile']['full_name'], 'Staf Pelabuhan Updated')
+        self.assertEqual(patch_res.data['admin_profile']['phone'], '08123456789')
+        self.assertFalse(patch_res.data['is_active'])
+
+        # Delete staff account
+        del_res = self.client.delete(detail_url)
+        self.assertEqual(del_res.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(CustomUser.objects.filter(pk=self.admin_user.id).exists())
+
+    def test_superadmin_cannot_delete_or_deactivate_self_and_staff_cannot_mutate(self):
+        """Self-delete/deactivation returns 400; non-superadmin PATCH/DELETE returns 403."""
+        self.client.force_authenticate(user=self.superadmin_user)
+        self_url = reverse('adminuser-detail', args=[self.superadmin_user.id])
+
+        self_deact = self.client.patch(self_url, {'is_active': False}, format='json')
+        self.assertEqual(self_deact.status_code, status.HTTP_400_BAD_REQUEST)
+
+        self_del = self.client.delete(self_url)
+        self.assertEqual(self_del.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Regular admin/staff cannot PATCH or DELETE other users
+        self.client.force_authenticate(user=self.admin_user)
+        reg_url = reverse('adminuser-detail', args=[self.regulator_user.id])
+        self.assertEqual(
+            self.client.patch(reg_url, {'full_name': 'Blocked'}, format='json').status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.delete(reg_url).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
