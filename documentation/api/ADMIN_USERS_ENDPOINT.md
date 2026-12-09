@@ -8,7 +8,10 @@ GET /api/admin/admin-users/
 
 ## Description
 
-Mengambil daftar semua pengguna dengan peran admin dalam sistem.
+Mengambil daftar pengguna sistem dengan peran `superadmin`, `admin` (staf), dan `regulator`. Mendukung filter per peran dan pencarian teks:
+
+- `?role=superadmin|admin|regulator` (alias `staff`/`staf` -> `admin`, `pengawas` -> `regulator`)
+- `?search=<kata_kunci>` (mencocokkan `username`, `email`, serta `full_name`, `department`, `position`, dan `phone` pada `admin_profile`)
 
 ## Authentication
 
@@ -28,6 +31,8 @@ Returns a list of admin users with their profile information.
     "email": "admin@example.com",
     "first_name": "Admin",
     "last_name": "User",
+    "role": "admin",
+    "is_superuser": false,
     "is_active": true,
     "date_joined": "2023-01-01T00:00:00Z",
     "admin_profile": {
@@ -53,7 +58,7 @@ Status code: 401
 
 ## Permissions
 
-- `GET /api/admin/admin-users/` & `POST /api/admin/admin-users/register/`: Memerlukan `IsAdminRole` (`admin`, `superadmin`, `is_staff`, atau `is_superuser`). Registrasi akun dengan peran `superadmin` hanya diizinkan oleh `IsSuperAdminRole`.
+- `GET /api/admin/admin-users/`, `POST /api/admin/admin-users/register/`, dan `POST /api/admin/admin-users/register_regulator/`: Memerlukan `IsAdminRole` (`admin`, `superadmin`, `is_staff`, atau `is_superuser`). Registrasi akun dengan peran `superadmin` hanya diizinkan oleh `IsSuperAdminRole`.
 - `GET /api/admin/admin-users/pending-accounts/` & `POST /api/admin/admin-users/{id}/set-active/`: Khusus **`IsSuperAdminRole`** (`superadmin` / `is_superuser`).
 
 ---

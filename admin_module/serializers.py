@@ -128,7 +128,7 @@ class AdminUserSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = CustomUser
-        fields = ['id', 'username', 'email', 'first_name', 'last_name', 'role', 'is_active', 'date_joined', 'admin_profile']
+        fields = ['id', 'username', 'email', 'first_name', 'last_name', 'role', 'is_superuser', 'is_active', 'date_joined', 'admin_profile']
     
     def get_admin_profile(self, obj):
         try:

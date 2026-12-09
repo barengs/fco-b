@@ -154,9 +154,9 @@ Endpoint:
 - `GET /admin/role-menus/` - Daftar semua penugasan menu peran (`RoleMenu`); peran `superadmin` mendapat akses penuh sistem secara otomatis, sementara peran lain mengikuti aturan `RoleMenu` (kosong bila belum ditetapkan)
 - `POST /admin/role-menus/assign_menu/` - Menugaskan menu & izin CRUD (`can_view`, `can_create`, `can_edit`, `can_delete`) kepada peran (khusus `IsSuperAdminRole`)
 
-- `GET /admin/admin-users/` - Daftar semua pengguna admin/superadmin
-- `POST /admin/admin-users/register/` - Daftarkan akun admin baru
-- `POST /admin/admin-users/register_regulator/` - Daftarkan akun regulator baru
+- `GET /admin/admin-users/` - Daftar pengguna sistem (`superadmin`, `admin`, `regulator`; mendukung filter `?role=superadmin|admin|regulator` dan `?search=...`)
+- `POST /admin/admin-users/register/` - Daftarkan akun admin/superadmin baru
+- `POST /admin/admin-users/register_regulator/` - Daftarkan akun regulator baru (`IsAdminRole`: `admin` & `superadmin`)
 - `GET /admin/admin-users/pending-accounts/` - Daftar akun `owner` & `captain` beserta `account_status` (`active`, `pending`, `inactive`; mendukung `?all=true|false`, khusus `IsSuperAdminRole`)
 - `POST /admin/admin-users/{id}/set-active/` - Aktivasi/nonaktifkan akun beserta reset `is_pending_verification`, pencabutan token, dan email notifikasi (khusus `IsSuperAdminRole`)
 

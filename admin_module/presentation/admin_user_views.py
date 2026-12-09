@@ -5,6 +5,7 @@ ViewSet for managing staff/admin/regulator registration and pending-account veri
 
 import logging
 from django.contrib.auth.hashers import make_password
+from django.db.models import Q
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -50,15 +51,39 @@ logger = logging.getLogger(__name__)
     ),
 )
 class AdminUserViewSet(viewsets.ReadOnlyModelViewSet):
-    """ViewSet for managing staff and admin users"""
+    """ViewSet for managing superadmin, staff/admin, and regulator users"""
 
-    queryset = CustomUser.objects.filter(role__in=['admin', 'superadmin'])  # type: ignore
+    queryset = CustomUser.objects.filter(
+        Q(role__in=['superadmin', 'admin', 'regulator']) | Q(is_superuser=True)
+    )  # type: ignore
     serializer_class = AdminUserSerializer
     permission_classes = [IsAdminRole]
 
     def get_queryset(self):
-        # Filter users who have 'admin' or 'superadmin' role
-        return CustomUser.objects.filter(role__in=['admin', 'superadmin'])
+        qs = CustomUser.objects.select_related('admin_profile').filter(
+            Q(role__in=['superadmin', 'admin', 'regulator']) | Q(is_superuser=True)
+        )
+        role_param = (self.request.query_params.get('role') or '').strip().lower()
+        if role_param in ('superadmin', 'super_admin', 'super-admin'):
+            qs = qs.filter(Q(role='superadmin') | Q(is_superuser=True))
+        elif role_param in ('admin', 'staff', 'staf'):
+            qs = qs.filter(role='admin', is_superuser=False)
+        elif role_param in ('regulator', 'pengawas'):
+            qs = qs.filter(role='regulator')
+
+        search = (self.request.query_params.get('search') or '').strip()
+        if search:
+            qs = qs.filter(
+                Q(username__icontains=search)
+                | Q(email__icontains=search)
+                | Q(first_name__icontains=search)
+                | Q(last_name__icontains=search)
+                | Q(admin_profile__full_name__icontains=search)
+                | Q(admin_profile__department__icontains=search)
+                | Q(admin_profile__position__icontains=search)
+                | Q(admin_profile__phone__icontains=search)
+            )
+        return qs.order_by('-date_joined', 'id')
 
     @action(detail=False, methods=['post'], permission_classes=[IsAdminRole])
     def register(self, request):
@@ -101,10 +126,10 @@ class AdminUserViewSet(viewsets.ReadOnlyModelViewSet):
             },
         },
     )
-    @action(detail=False, methods=['post'])
+    @action(detail=False, methods=['post'], permission_classes=[IsAdminRole])
     def register_regulator(self, request):
-        """Register a new regulator user - Admin only"""
-        if not request.user.is_authenticated or request.user.role != 'admin':
+        """Register a new regulator user - Admin / SuperAdmin only"""
+        if not IsAdminRole().has_permission(request, self):
             return Response(
                 {'error': 'Maaf, hanya administrator yang dapat mendaftarkan akun regulator.'},
                 status=status.HTTP_403_FORBIDDEN,
@@ -146,7 +171,7 @@ class AdminUserViewSet(viewsets.ReadOnlyModelViewSet):
                 is_superuser=False,
             )
 
-            from ..models import AdminProfile
+            from ..models import AdminProfile, Role, UserRole
 
             AdminProfile.objects.create(
                 user=user,
@@ -156,6 +181,13 @@ class AdminUserViewSet(viewsets.ReadOnlyModelViewSet):
                 department=department,
                 position=position,
             )
+
+            regulator_role = Role.objects.filter(name__iexact='regulator').first()
+            if regulator_role:
+                UserRole._default_manager.get_or_create(
+                    user=user,
+                    role=regulator_role,
+                )
 
             return Response(
                 {
