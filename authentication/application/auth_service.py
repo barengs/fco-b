@@ -33,28 +33,25 @@ class AuthApplicationService:
             revoke_sessions_fn=self.logout,
         )
 
-    def _create_login_response(self, user, remember_me: bool = True) -> Dict[str, Any]:
-        """Build standard authenticated payload with tokens, roles, and profile."""
-        from rest_framework.authtoken.models import Token
-
-        token, _ = Token.objects.get_or_create(user=user)
-        refresh_token = self.token_service.generate_token(user, remember_me=remember_me)
-
-        user_roles = []
-        if hasattr(user, 'userrole_set'):
-            user_roles = [ur.role.name for ur in user.userrole_set.all()]
-
-        is_superadmin = (
-            'superadmin' in user_roles
-            or getattr(user, 'role', '') == 'superadmin'
-            or user.is_superuser
+    def _resolve_user_role_context(self, user) -> Dict[str, Any]:
+        """Determine canonical user_as, role list, superadmin status, and permitted menus."""
+        from admin_module.menu_catalog import (
+            get_effective_user_role_names,
+            get_user_permitted_menus,
+            is_superadmin_user,
         )
+
+        computed_roles = get_effective_user_role_names(user) or [getattr(user, 'role', 'user')]
+        lowered_roles = {r.lower() for r in computed_roles if r}
+        raw_role = (getattr(user, 'role', '') or '').lower()
+
+        is_superadmin = is_superadmin_user(user)
         is_admin = not is_superadmin and (
-            'admin' in user_roles or getattr(user, 'role', '') == 'admin' or user.is_staff
+            'admin' in lowered_roles or raw_role == 'admin' or user.is_staff
         )
-        is_regulator = 'regulator' in user_roles or getattr(user, 'role', '') == 'regulator'
-        is_owner = 'owner' in user_roles or (hasattr(user, 'owner') and user.owner is not None)
-        is_captain = 'captain' in user_roles or (hasattr(user, 'captain') and user.captain is not None)
+        is_regulator = 'regulator' in lowered_roles or raw_role == 'regulator'
+        is_owner = 'owner' in lowered_roles or (hasattr(user, 'owner') and user.owner is not None)
+        is_captain = 'captain' in lowered_roles or (hasattr(user, 'captain') and user.captain is not None)
 
         if is_superadmin:
             user_as = 'superadmin'
@@ -69,47 +66,33 @@ class AuthApplicationService:
         else:
             user_as = 'user'
 
-        computed_roles = list(user_roles) if user_roles else [getattr(user, 'role', 'user')]
-        if is_superadmin and 'superadmin' not in computed_roles:
+        if is_superadmin and 'superadmin' not in lowered_roles:
             computed_roles.insert(0, 'superadmin')
 
         permitted_menus = []
         try:
-            from admin_module.models import Menu, RoleMenu
-
-            if is_superadmin:
-                for m in Menu.objects.filter(is_active=True).order_by('order'):
-                    permitted_menus.append({
-                        'name': m.name,
-                        'url': m.url,
-                        'icon': m.icon,
-                        'can_view': True,
-                        'can_create': True,
-                        'can_edit': True,
-                        'can_delete': True,
-                    })
-            else:
-                rms = (
-                    RoleMenu.objects.filter(
-                        role__name__in=computed_roles,
-                        can_view=True,
-                        menu__is_active=True,
-                    )
-                    .select_related('menu')
-                    .order_by('menu__order')
-                )
-                for rm in rms:
-                    permitted_menus.append({
-                        'name': rm.menu.name,
-                        'url': rm.menu.url,
-                        'icon': rm.menu.icon,
-                        'can_view': rm.can_view,
-                        'can_create': rm.can_create,
-                        'can_edit': rm.can_edit,
-                        'can_delete': rm.can_delete,
-                    })
+            permitted_menus = get_user_permitted_menus(user)
         except Exception:
-            pass
+            permitted_menus = []
+
+        return {
+            'user_as': user_as,
+            'roles': computed_roles,
+            'is_superuser': bool(getattr(user, 'is_superuser', False) or is_superadmin),
+            'menus': permitted_menus,
+        }
+
+    def get_user_menus(self, user) -> list:
+        """Return latest permitted menus for authenticated profile sync."""
+        return self._resolve_user_role_context(user)['menus']
+
+    def _create_login_response(self, user, remember_me: bool = True) -> Dict[str, Any]:
+        """Build standard authenticated payload with tokens, roles, and profile."""
+        from rest_framework.authtoken.models import Token
+
+        token, _ = Token.objects.get_or_create(user=user)
+        refresh_token = self.token_service.generate_token(user, remember_me=remember_me)
+        role_ctx = self._resolve_user_role_context(user)
 
         return {
             'token': token.key,
@@ -118,11 +101,12 @@ class AuthApplicationService:
             'remember_me': remember_me,
             'user_id': user.pk,
             'username': user.username,
-            'user_as': user_as,
-            'roles': computed_roles,
+            'user_as': role_ctx['user_as'],
+            'roles': role_ctx['roles'],
+            'is_superuser': role_ctx['is_superuser'],
             'auto_lock_minutes': int(getattr(user, 'auto_lock_minutes', 0) or 0),
             'profile': self.get_user_profile(user),
-            'menus': permitted_menus,
+            'menus': role_ctx['menus'],
         }
 
     def login(

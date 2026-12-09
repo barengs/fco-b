@@ -5,12 +5,29 @@ Anti-IDOR and ownership security validation for fish catch records.
 
 from rest_framework import permissions
 
+from admin_module.menu_catalog import check_configured_role_menu_permission
+
+
 class IsCatchOwnerOrAdmin(permissions.BasePermission):
     """
-    Anti-IDOR: Hanya pemilik kapal, nahkoda kapal terkait, atau admin/regulator yang dapat mengakses/mengubah laporan tangkapan.
+    Anti-IDOR & RBAC: Hanya pemilik kapal, nahkoda kapal terkait, atau admin/regulator
+    (sesuai RoleMenu bila dikonfigurasi) yang dapat mengakses/mengubah laporan tangkapan.
     """
+
     def has_permission(self, request, view):
-        return bool(request.user and request.user.is_authenticated)
+        if not (request.user and request.user.is_authenticated):
+            return False
+        if request.method not in permissions.SAFE_METHODS:
+            allowed_modules = ['catches', 'scales'] if request.method == 'POST' else ['catches']
+            rbac_allowed = check_configured_role_menu_permission(
+                request.user,
+                module_keys=allowed_modules,
+                url_paths=['/owner/catches', '/captain/catches'],
+                method=request.method,
+            )
+            if rbac_allowed is False:
+                return False
+        return True
 
     def has_object_permission(self, request, view, obj):
         user = request.user

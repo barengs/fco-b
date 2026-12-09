@@ -26,6 +26,7 @@ from .serializers import (
 )
 from .application.iot_device_service import SmartScaleApplicationService
 from .infrastructure.event_bus import ScaleEventBus, scale_event_bus
+from admin_module.menu_catalog import check_configured_role_menu_permission
 
 _scale_service = SmartScaleApplicationService()
 
@@ -43,10 +44,18 @@ def _is_iot_operator(user) -> bool:
 
 
 class IsIoTOperatorOrAdmin(BasePermission):
-    """Hanya administrator atau regulator yang dapat mengelola dan melihat data timbangan IoT."""
+    """Hanya administrator atau regulator (sesuai RoleMenu) yang dapat mengelola dan melihat data timbangan IoT."""
 
     def has_permission(self, request, view):
-        return _is_iot_operator(request.user)
+        if not _is_iot_operator(request.user):
+            return False
+        rbac_allowed = check_configured_role_menu_permission(
+            request.user,
+            module_keys=['scales'],
+            url_paths=['/regulator/scales', '/admin/iot-devices'],
+            method=request.method,
+        )
+        return rbac_allowed is not False
 
 
 @extend_schema_view(

@@ -353,15 +353,19 @@ class AuthViewSet(viewsets.ViewSet):
     def profile(self, request):
         if request.method == 'GET':
             profile_data = self.auth_service.get_user_profile(request.user)
+            role_ctx = self.auth_service._resolve_user_role_context(request.user)
             return Response(
                 {
                     'status': 'success',
                     'user_id': request.user.pk,
                     'username': request.user.username,
                     'email': request.user.email or '',
-                    'role': getattr(request.user, 'role', 'owner'),
+                    'role': role_ctx['user_as'],
+                    'roles': role_ctx['roles'],
+                    'is_superuser': role_ctx['is_superuser'],
                     'auto_lock_minutes': int(getattr(request.user, 'auto_lock_minutes', 0) or 0),
                     'profile': profile_data,
+                    'menus': role_ctx['menus'],
                 },
                 status=status.HTTP_200_OK,
             )
@@ -373,6 +377,7 @@ class AuthViewSet(viewsets.ViewSet):
         updated_profile = self.auth_service.update_user_profile(
             request.user, serializer.validated_data
         )
+        role_ctx = self.auth_service._resolve_user_role_context(request.user)
         return Response(
             {
                 'status': 'success',
@@ -380,9 +385,12 @@ class AuthViewSet(viewsets.ViewSet):
                 'user_id': request.user.pk,
                 'username': request.user.username,
                 'email': request.user.email or '',
-                'role': getattr(request.user, 'role', 'owner'),
+                'role': role_ctx['user_as'],
+                'roles': role_ctx['roles'],
+                'is_superuser': role_ctx['is_superuser'],
                 'auto_lock_minutes': int(getattr(request.user, 'auto_lock_minutes', 0) or 0),
                 'profile': updated_profile,
+                'menus': role_ctx['menus'],
             },
             status=status.HTTP_200_OK,
         )

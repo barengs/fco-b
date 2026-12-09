@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from .menu_catalog import normalize_menu_url
 from .models import Role, UserRole, Menu, RoleMenu, AdminProfile
 from owners.models import CustomUser
 
@@ -90,11 +91,24 @@ class UserRoleSerializer(serializers.ModelSerializer):
 
 class MenuSerializer(serializers.ModelSerializer):
     children = serializers.SerializerMethodField()
-    
+
     class Meta:
         model = Menu
         fields = ['id', 'name', 'url', 'icon', 'parent', 'order', 'is_active', 'children', 'created_at', 'updated_at']
-    
+
+    def validate_url(self, value):
+        if value is None or not str(value).strip():
+            return value
+        normalized = normalize_menu_url(value)
+        qs = Menu.objects.filter(is_active=True, url__iexact=normalized)
+        if self.instance is not None:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError(
+                f"Menu dengan URL rute '{normalized}' sudah terdaftar."
+            )
+        return normalized
+
     def get_children(self, obj):
         # Return serialized children
         children = obj.children.filter(is_active=True)

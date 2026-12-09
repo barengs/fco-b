@@ -12,16 +12,17 @@ from drf_spectacular.utils import extend_schema, extend_schema_view
 from .models import FishingArea
 from .serializers import FishingAreaSerializer
 from .application.region_service import RegionApplicationService
+from admin_module.menu_catalog import check_configured_role_menu_permission
 
 
 class IsAdminOrRegulatorOrReadOnly(permissions.BasePermission):
-    """Membatasi perubahan wilayah (WPP) hanya untuk administrator atau regulator."""
+    """Membatasi perubahan wilayah (WPP) sesuai peran & RoleMenu."""
 
     def has_permission(self, request, view):
         if request.method in permissions.SAFE_METHODS:
             return True
         user = request.user
-        return bool(
+        is_allowed_role = bool(
             user
             and user.is_authenticated
             and (
@@ -30,6 +31,12 @@ class IsAdminOrRegulatorOrReadOnly(permissions.BasePermission):
                 or user.is_superuser
             )
         )
+        if not is_allowed_role:
+            return False
+        rbac_allowed = check_configured_role_menu_permission(
+            user, module_keys=['areas'], method=request.method
+        )
+        return rbac_allowed is not False
 
 
 @extend_schema_view(

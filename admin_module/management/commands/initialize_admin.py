@@ -1,146 +1,99 @@
-from django.core.management.base import BaseCommand
+import os
+from getpass import getpass
+from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
-from django.apps import apps
-from owners.models import CustomUser
-from typing import TYPE_CHECKING
+from django.core.management.base import BaseCommand
 
-if TYPE_CHECKING:
-    from admin_module.models import Role, UserRole
+from admin_module.menu_catalog import (
+    deduplicate_active_menus,
+    ensure_canonical_menus_and_roles,
+)
+
 
 class Command(BaseCommand):
-    help = 'Initialize the system with default roles and an admin user'
+    help = 'Initialize default system roles, canonical menu catalog, and initial superadmin user'
+
+    def add_arguments(self, parser):
+        parser.add_argument(
+            '--seed-staff-menus',
+            action='store_true',
+            help='Opsional: tetapkan menu operasional awal untuk peran admin (staf)',
+        )
 
     def handle(self, *args, **options):
         User = get_user_model()
-        
-        # Get models using apps.get_model to avoid static analysis issues
         Role = apps.get_model('admin_module', 'Role')
         UserRole = apps.get_model('admin_module', 'UserRole')
-        
-        # Create default roles
-        superadmin_role, created = Role.objects.get_or_create(
-            name='superadmin',
-            defaults={'description': 'Super Administrator dengan hak akses penuh tata kelola sistem'}
-        )
-        if created:
-            self.stdout.write(f"Created superadmin role: {superadmin_role}")
-        else:
-            self.stdout.write(f"Superadmin role already exists: {superadmin_role}")
+        Menu = apps.get_model('admin_module', 'Menu')
+        RoleMenu = apps.get_model('admin_module', 'RoleMenu')
 
-        admin_role, created = Role.objects.get_or_create(
-            name='admin',
-            defaults={'description': 'Staf Administrator pelayanan dan operasional'}
+        merged = deduplicate_active_menus(menu_model=Menu, role_menu_model=RoleMenu)
+        counts = ensure_canonical_menus_and_roles(role_model=Role, menu_model=Menu)
+        self.stdout.write(
+            f"Canonical roles created={counts['created_roles']}, "
+            f"menus created={counts['created_menus']}, merged duplicates={merged}"
         )
-        if created:
-            self.stdout.write(f"Created admin role: {admin_role}")
-        else:
-            self.stdout.write(f"Admin role already exists: {admin_role}")
-        
-        owner_role, created = Role.objects.get_or_create(
-            name='owner',
-            defaults={'description': 'Pemilik kapal'}
-        )
-        if created:
-            self.stdout.write(f"Created owner role: {owner_role}")
-        else:
-            self.stdout.write(f"Owner role already exists: {owner_role}")
-        
-        captain_role, created = Role.objects.get_or_create(
-            name='captain',
-            defaults={'description': 'Nahkoda kapal'}
-        )
-        if created:
-            self.stdout.write(f"Created captain role: {captain_role}")
-        else:
-            self.stdout.write(f"Captain role already exists: {captain_role}")
 
-        regulator_role, created = Role.objects.get_or_create(
-            name='regulator',
-            defaults={'description': 'Pengawas / Inspektur Kuota Perikanan'}
-        )
-        if created:
-            self.stdout.write(f"Created regulator role: {regulator_role}")
-        else:
-            self.stdout.write(f"Regulator role already exists: {regulator_role}")
-        
-        # Create default admin user (require explicit env var or prompt; never hardcode weak password)
-        import os
-        from getpass import getpass
+        superadmin_role = Role.objects.get(name='superadmin')
+        admin_role = Role.objects.get(name='admin')
+
+        all_permissions = Permission.objects.all()
+        superadmin_role.permissions.set(all_permissions)
+        admin_role.permissions.set(all_permissions)
+
         admin_user, created = User.objects.get_or_create(
             username='admin',
             defaults={
                 'email': 'admin@kkp.go.id',
-                'role': 'admin'
-            }
+                'role': 'superadmin',
+            },
         )
         if created:
-            initial_password = os.environ.get('ADMIN_INITIAL_PASSWORD') or getpass('Masukkan kata sandi awal admin: ')
+            initial_password = (
+                os.environ.get('ADMIN_INITIAL_PASSWORD')
+                or getpass('Masukkan kata sandi awal superadmin: ')
+            )
             if not initial_password or len(initial_password) < 8:
-                raise ValueError('Kata sandi admin minimal 8 karakter.')
+                raise ValueError('Kata sandi superadmin minimal 8 karakter.')
             admin_user.set_password(initial_password)
             admin_user.is_superuser = True
             admin_user.is_staff = True
             admin_user.save()
-            self.stdout.write(f"Created admin user: {admin_user}")
+            self.stdout.write(f"Created initial superadmin user: {admin_user}")
         else:
-            self.stdout.write(f"Admin user already exists: {admin_user}")
-        
-        # Assign admin role to admin user
-        user_role, created = UserRole.objects.get_or_create(
-            user=admin_user,
-            role=admin_role
+            self.stdout.write(f"Initial user already exists: {admin_user}")
+
+        UserRole.objects.get_or_create(user=admin_user, role=superadmin_role)
+
+        if options.get('seed_staff_menus'):
+            staff_urls = (
+                '/staff',
+                '/staff/scales',
+                '/admin/catches',
+                '/admin/ships',
+                '/admin/owners',
+                '/admin/captains',
+                '/admin/species',
+                '/admin/areas',
+            )
+            for url in staff_urls:
+                menu_obj = Menu.objects.filter(url=url, is_active=True).first()
+                if menu_obj:
+                    RoleMenu.objects.get_or_create(
+                        role=admin_role,
+                        menu=menu_obj,
+                        defaults={
+                            'can_view': True,
+                            'can_create': True,
+                            'can_edit': url != '/staff',
+                            'can_delete': url not in ('/staff', '/staff/scales'),
+                        },
+                    )
+            self.stdout.write("Seeded optional operational RoleMenu entries for admin/staff.")
+
+        self.stdout.write(
+            getattr(self.style, 'SUCCESS')(
+                'Successfully initialized system roles, menus, and superadmin account.'
+            )
         )
-        if created:
-            self.stdout.write("Assigned admin role to admin user")
-        else:
-            self.stdout.write("Admin role already assigned to admin user")
-        
-        # Assign all permissions to admin role
-        all_permissions = Permission.objects.all()
-        admin_role.permissions.set(all_permissions)
-        self.stdout.write("Assigned all permissions to admin role")
-
-        # Create default system menus and map to admin
-        Menu = apps.get_model('admin_module', 'Menu')
-        RoleMenu = apps.get_model('admin_module', 'RoleMenu')
-
-        default_menus = [
-            {'name': 'Ringkasan', 'url': '/admin', 'icon': 'LayoutDashboard', 'order': 1},
-            {'name': 'Kapal', 'url': '/admin/ships', 'icon': 'Ship', 'order': 2},
-            {'name': 'Pemilik Kapal', 'url': '/admin/owners', 'icon': 'Building2', 'order': 3},
-            {'name': 'Nahkoda', 'url': '/admin/captains', 'icon': 'Anchor', 'order': 4},
-            {'name': 'Laporan Tangkapan', 'url': '/admin/catches', 'icon': 'ClipboardList', 'order': 5},
-            {'name': 'Spesies Ikan', 'url': '/admin/species', 'icon': 'Fish', 'order': 6},
-            {'name': 'Wilayah (WPP)', 'url': '/admin/areas', 'icon': 'MapPin', 'order': 7},
-            {'name': 'Kuota dan PNBP', 'url': '/admin/quota', 'icon': 'BarChart3', 'order': 8},
-            {'name': 'Blockchain', 'url': '/admin/blockchain', 'icon': 'Link2', 'order': 9},
-            {'name': 'Peran dan Menu', 'url': '/admin/roles', 'icon': 'KeyRound', 'order': 10},
-            {'name': 'Timbangan IoT (Live)', 'url': '/staff/scales', 'icon': 'Scale', 'order': 11},
-        ]
-
-        for m_data in default_menus:
-            menu_obj, m_created = Menu.objects.get_or_create(
-                url=m_data['url'],
-                defaults={
-                    'name': m_data['name'],
-                    'icon': m_data['icon'],
-                    'order': m_data['order'],
-                    'is_active': True
-                }
-            )
-            RoleMenu.objects.get_or_create(
-                role=admin_role,
-                menu=menu_obj,
-                defaults={
-                    'can_view': True,
-                    'can_create': True,
-                    'can_edit': True,
-                    'can_delete': True,
-                }
-            )
-        self.stdout.write("Initialized default system menus and role assignments")
-        
-        # Use direct string for style to avoid static analysis issues
-        success_message = 'Successfully initialized admin system with default roles and admin user'
-        self.stdout.write(getattr(self.style, 'SUCCESS')(success_message))

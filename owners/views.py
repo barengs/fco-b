@@ -18,6 +18,7 @@ from .application.account_status_service import (
     is_superadmin_user,
     set_linked_account_status,
 )
+from admin_module.menu_catalog import check_configured_role_menu_permission
 
 
 def _is_privileged(user) -> bool:
@@ -33,12 +34,18 @@ def _is_privileged(user) -> bool:
 
 
 class IsOwnerOrAdmin(permissions.BasePermission):
-    """Hanya administrator/regulator atau pemilik akun terkait yang dapat mengakses/mengubah profil pemilik."""
+    """Hanya administrator/regulator (sesuai RoleMenu) atau pemilik akun terkait yang dapat mengakses/mengubah profil pemilik."""
 
     def has_permission(self, request, view):
         if not (request.user and request.user.is_authenticated):
             return False
         if _is_privileged(request.user):
+            if request.method not in permissions.SAFE_METHODS:
+                rbac_allowed = check_configured_role_menu_permission(
+                    request.user, module_keys=['owners'], method=request.method
+                )
+                if rbac_allowed is False:
+                    return False
             return True
         return request.method in permissions.SAFE_METHODS or request.method in ('PUT', 'PATCH')
 
@@ -50,11 +57,20 @@ class IsOwnerOrAdmin(permissions.BasePermission):
 
 
 class IsCaptainOwnerOrAdmin(permissions.BasePermission):
-    """Hanya administrator/regulator, pemilik kapal terkait, atau nahkoda bersangkutan yang berhak mengakses."""
+    """Hanya administrator/regulator (sesuai RoleMenu), pemilik kapal terkait, atau nahkoda bersangkutan yang berhak mengakses."""
 
     def has_permission(self, request, view):
         if not (request.user and request.user.is_authenticated):
             return False
+        if request.method not in permissions.SAFE_METHODS:
+            rbac_allowed = check_configured_role_menu_permission(
+                request.user,
+                module_keys=['captains'],
+                url_paths=['/owner/captains'],
+                method=request.method,
+            )
+            if rbac_allowed is False:
+                return False
         if _is_privileged(request.user):
             return True
         if getattr(request.user, 'owner', None) is not None:

@@ -10,6 +10,10 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from owners.models import CustomUser
+from ..menu_catalog import (
+    deduplicate_active_menus,
+    ensure_canonical_menus_and_roles,
+)
 from ..models import Menu, Role, RoleMenu, UserRole
 from ..serializers import (
     MenuSerializer,
@@ -17,7 +21,7 @@ from ..serializers import (
     RoleSerializer,
     UserRoleSerializer,
 )
-from .permissions import IsAdminRole, IsSuperAdminRole
+from .permissions import IsSuperAdminRole
 
 
 @extend_schema_view(
@@ -55,9 +59,9 @@ from .permissions import IsAdminRole, IsSuperAdminRole
 class RoleViewSet(viewsets.ModelViewSet):
     """ViewSet for managing user roles"""
 
-    queryset = Role.objects.all()  # type: ignore
+    queryset = Role.objects.all().order_by('id')  # type: ignore
     serializer_class = RoleSerializer
-    permission_classes = [IsAdminRole]
+    permission_classes = [IsSuperAdminRole]
 
     @extend_schema(
         tags=['Admin'],
@@ -143,9 +147,9 @@ class RoleViewSet(viewsets.ModelViewSet):
 class UserRoleViewSet(viewsets.ModelViewSet):
     """ViewSet for managing user-role relationships"""
 
-    queryset = UserRole.objects.all()  # type: ignore
+    queryset = UserRole.objects.select_related('user', 'role').order_by('id')  # type: ignore
     serializer_class = UserRoleSerializer
-    permission_classes = [IsAdminRole]
+    permission_classes = [IsSuperAdminRole]
 
     @extend_schema(
         tags=['Admin'],
@@ -245,9 +249,23 @@ class UserRoleViewSet(viewsets.ModelViewSet):
 class MenuViewSet(viewsets.ModelViewSet):
     """ViewSet for managing frontend menus"""
 
-    queryset = Menu.objects.filter(is_active=True)  # type: ignore
+    queryset = Menu.objects.filter(is_active=True).order_by('order', 'id')  # type: ignore
     serializer_class = MenuSerializer
-    permission_classes = [IsAdminRole]
+    permission_classes = [IsSuperAdminRole]
+
+    @action(detail=False, methods=['post'], url_path='sync-defaults')
+    def sync_defaults(self, request):
+        """Synchronize canonical frontend menus and merge duplicate URL rows."""
+        merged = deduplicate_active_menus()
+        counts = ensure_canonical_menus_and_roles()
+        return Response(
+            {
+                'message': 'Katalog menu kanonik berhasil disinkronkan.',
+                'merged_duplicates': merged,
+                'created_menus': counts['created_menus'],
+                'created_roles': counts['created_roles'],
+            }
+        )
 
 
 @extend_schema_view(
@@ -285,9 +303,9 @@ class MenuViewSet(viewsets.ModelViewSet):
 class RoleMenuViewSet(viewsets.ModelViewSet):
     """ViewSet for managing role-menu relationships"""
 
-    queryset = RoleMenu.objects.all()  # type: ignore
+    queryset = RoleMenu.objects.select_related('role', 'menu').order_by('role__name', 'menu__order', 'id')  # type: ignore
     serializer_class = RoleMenuSerializer
-    permission_classes = [IsAdminRole]
+    permission_classes = [IsSuperAdminRole]
 
     @extend_schema(
         tags=['Admin'],
@@ -348,10 +366,11 @@ class RoleMenuViewSet(viewsets.ModelViewSet):
 
             role_menu, created = RoleMenu.objects.get_or_create(role=role, menu=menu)  # type: ignore
 
-            # Update permissions
-            for perm, value in permissions.items():
-                if hasattr(role_menu, perm):
-                    setattr(role_menu, perm, value)
+            # Update permissions safely using explicit CRUD field allowlist
+            if isinstance(permissions, dict):
+                for perm in ('can_view', 'can_create', 'can_edit', 'can_delete'):
+                    if perm in permissions:
+                        setattr(role_menu, perm, bool(permissions[perm]))
 
             role_menu.save()
 
