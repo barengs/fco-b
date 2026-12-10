@@ -18,8 +18,11 @@ class ShipNumberOrUsernameBackend(ModelBackend):
             return None
             
         try:
-            # First, try to find a user with the provided username
-            user = User._default_manager.get(username=username)
+            # First, try to find a user with the provided username (prefetch 1-to-1 profiles in 1 query)
+            user = (
+                User._default_manager.select_related('owner', 'captain', 'admin_profile')
+                .get(username=username)
+            )
             if user.check_password(password) and self.user_can_authenticate(user):
                 return user
             return None
@@ -47,6 +50,9 @@ class ShipNumberOrUsernameBackend(ModelBackend):
     
     def get_user(self, user_id):
         try:
-            return User._default_manager.get(pk=user_id)
+            return (
+                User._default_manager.select_related('owner', 'captain', 'admin_profile')
+                .get(pk=user_id)
+            )
         except User.DoesNotExist:
             return None

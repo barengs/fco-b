@@ -45,7 +45,7 @@ class AuthApplicationService:
         lowered_roles = {r.lower() for r in computed_roles if r}
         raw_role = (getattr(user, 'role', '') or '').lower()
 
-        is_superadmin = is_superadmin_user(user)
+        is_superadmin = is_superadmin_user(user, role_names=computed_roles)
         is_admin = not is_superadmin and (
             'admin' in lowered_roles or raw_role == 'admin' or user.is_staff
         )
@@ -71,7 +71,11 @@ class AuthApplicationService:
 
         permitted_menus = []
         try:
-            permitted_menus = get_user_permitted_menus(user)
+            permitted_menus = get_user_permitted_menus(
+                user,
+                role_names=computed_roles,
+                is_superadmin=is_superadmin,
+            )
         except Exception:
             permitted_menus = []
 
@@ -124,7 +128,8 @@ class AuthApplicationService:
 
         clean_key = (username or '').strip().lower()
         fail_cache_key = f"auth_login_fail_{clean_key}"
-        if clean_key and cache.get(fail_cache_key, 0) >= 5:
+        fail_count = cache.get(fail_cache_key, 0) if clean_key else 0
+        if clean_key and fail_count >= 5:
             return None
 
         user = authenticate(request=request, username=username, password=password)
@@ -154,10 +159,10 @@ class AuthApplicationService:
                     ),
                 }
             if clean_key:
-                cache.set(fail_cache_key, cache.get(fail_cache_key, 0) + 1, timeout=900)
+                cache.set(fail_cache_key, fail_count + 1, timeout=900)
             return None
 
-        if clean_key:
+        if clean_key and fail_count > 0:
             cache.delete(fail_cache_key)
         return self._create_login_response(user, remember_me=remember_me)
 

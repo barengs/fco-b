@@ -114,7 +114,11 @@ def resolve_rbac_module_key(url: Optional[str]) -> Optional[str]:
     return None
 
 
-def is_superadmin_user(user) -> bool:
+def is_superadmin_user(
+    user,
+    *,
+    role_names: Optional[Sequence[str]] = None,
+) -> bool:
     """Return True if the user holds Super Admin authority by flag, role field, or UserRole."""
     if not user or not getattr(user, 'is_authenticated', False):
         return False
@@ -123,11 +127,15 @@ def is_superadmin_user(user) -> bool:
     raw_role = (getattr(user, 'role', '') or '').strip().lower()
     if raw_role in ('superadmin', 'super_admin'):
         return True
+    if role_names is not None:
+        return any(
+            (name or '').strip().lower() in ('superadmin', 'super_admin')
+            for name in role_names
+        )
     if hasattr(user, 'userrole_set'):
-        for ur in user.userrole_set.select_related('role').all():
-            role_name = (getattr(ur.role, 'name', '') or '').strip().lower()
-            if role_name in ('superadmin', 'super_admin'):
-                return True
+        return user.userrole_set.filter(
+            Q(role__name__iexact='superadmin') | Q(role__name__iexact='super_admin')
+        ).exists()
     return False
 
 
@@ -138,9 +146,9 @@ def get_effective_user_role_names(user) -> List[str]:
     """
     if hasattr(user, 'userrole_set'):
         assigned = [
-            ur.role.name
-            for ur in user.userrole_set.select_related('role').all()
-            if getattr(ur.role, 'name', None)
+            name
+            for name in user.userrole_set.values_list('role__name', flat=True)
+            if name
         ]
         if assigned:
             return assigned
@@ -313,7 +321,12 @@ def get_superadmin_system_menus() -> List[Dict[str, Any]]:
     return result
 
 
-def get_user_permitted_menus(user) -> List[Dict[str, Any]]:
+def get_user_permitted_menus(
+    user,
+    *,
+    role_names: Optional[Sequence[str]] = None,
+    is_superadmin: Optional[bool] = None,
+) -> List[Dict[str, Any]]:
     """
     Build the menu permission list for login/profile payloads.
     - superadmin: automatic full access granted by the system.
@@ -322,17 +335,26 @@ def get_user_permitted_menus(user) -> List[Dict[str, Any]]:
     if not user or not getattr(user, 'is_authenticated', False):
         return []
 
-    if is_superadmin_user(user):
+    resolved_is_superadmin = (
+        is_superadmin
+        if is_superadmin is not None
+        else is_superadmin_user(user, role_names=role_names)
+    )
+    if resolved_is_superadmin:
         return get_superadmin_system_menus()
 
     from .models import RoleMenu
 
-    role_names = get_effective_user_role_names(user)
-    if not role_names:
+    effective_roles = (
+        list(role_names)
+        if role_names is not None
+        else get_effective_user_role_names(user)
+    )
+    if not effective_roles:
         return []
 
     role_filter = Q()
-    for name in role_names:
+    for name in effective_roles:
         role_filter |= Q(role__name__iexact=name.strip())
 
     rms = (
