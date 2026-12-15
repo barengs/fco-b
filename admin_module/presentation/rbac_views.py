@@ -7,12 +7,15 @@ from django.contrib.auth.models import Permission
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from owners.models import CustomUser
 from ..menu_catalog import (
+    cleanup_incompatible_role_menus,
     deduplicate_active_menus,
     ensure_canonical_menus_and_roles,
+    is_menu_allowed_for_role,
 )
 from ..models import Menu, Role, RoleMenu, UserRole
 from ..serializers import (
@@ -262,12 +265,14 @@ class MenuViewSet(viewsets.ModelViewSet):
         """Synchronize canonical frontend menus and merge duplicate URL rows."""
         merged = deduplicate_active_menus()
         counts = ensure_canonical_menus_and_roles()
+        cleaned_incompatible = cleanup_incompatible_role_menus()
         return Response(
             {
                 'message': 'Katalog menu kanonik berhasil disinkronkan.',
                 'merged_duplicates': merged,
                 'created_menus': counts['created_menus'],
                 'created_roles': counts['created_roles'],
+                'cleaned_incompatible_role_menus': cleaned_incompatible,
             }
         )
 
@@ -310,6 +315,32 @@ class RoleMenuViewSet(viewsets.ModelViewSet):
     queryset = RoleMenu.objects.select_related('role', 'menu').order_by('role__name', 'menu__order', 'id')  # type: ignore
     serializer_class = RoleMenuSerializer
     permission_classes = [IsSuperAdminRole]
+
+    def create(self, request, *args, **kwargs):
+        return Response(
+            {
+                'error': (
+                    'Gunakan endpoint /api/admin/role-menus/assign_menu/ '
+                    'untuk menetapkan akses menu ke peran.'
+                )
+            },
+            status=400,
+        )
+
+    def perform_update(self, serializer):
+        instance = serializer.instance
+        if instance is not None and not is_menu_allowed_for_role(
+            instance.role.name, instance.menu.url
+        ):
+            raise ValidationError(
+                {
+                    'error': (
+                        f"Menu '{instance.menu.name}' tidak dapat ditetapkan ke peran "
+                        f"'{instance.role.name}' karena berada di luar cakupan akses peran tersebut."
+                    )
+                }
+            )
+        serializer.save()
 
     @extend_schema(
         tags=['Admin'],
@@ -367,6 +398,17 @@ class RoleMenuViewSet(viewsets.ModelViewSet):
         try:
             role = Role.objects.get(id=role_id)  # type: ignore
             menu = Menu.objects.get(id=menu_id)  # type: ignore
+
+            if not is_menu_allowed_for_role(role.name, menu.url):
+                return Response(
+                    {
+                        'error': (
+                            f"Menu '{menu.name}' tidak dapat diberikan ke peran "
+                            f"'{role.name}' karena berada di luar cakupan akses peran tersebut."
+                        )
+                    },
+                    status=400,
+                )
 
             role_menu, created = RoleMenu.objects.get_or_create(role=role, menu=menu)  # type: ignore
 

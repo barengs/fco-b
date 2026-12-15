@@ -276,3 +276,237 @@ class StrictRbacMenuSystemTests(TestCase):
         self.client.force_authenticate(user=self.superadmin_user)
         super_res = self.client.get('/api/dashboard/regulator/')
         self.assertEqual(super_res.status_code, 200)
+
+    def test_assign_menu_rejects_cross_portal_assignments(self):
+        owner_role = self.Role.objects.get(name='owner')
+        captain_role = self.Role.objects.get(name='captain')
+        regulator_menu = self.Menu.objects.get(url='/regulator')
+        owner_fleet_menu = self.Menu.objects.get(url='/owner/fleet')
+
+        self.client.force_authenticate(user=self.superadmin_user)
+
+        owner_reg_res = self.client.post(
+            '/api/admin/role-menus/assign_menu/',
+            {'role_id': owner_role.id, 'menu_id': regulator_menu.id},
+            format='json',
+        )
+        self.assertEqual(owner_reg_res.status_code, 400)
+        self.assertIn('error', owner_reg_res.data)
+        self.assertIn('tidak dapat', owner_reg_res.data['error'].lower())
+        self.assertFalse(
+            self.RoleMenu.objects.filter(role=owner_role, menu=regulator_menu).exists()
+        )
+
+        captain_fleet_res = self.client.post(
+            '/api/admin/role-menus/assign_menu/',
+            {'role_id': captain_role.id, 'menu_id': owner_fleet_menu.id},
+            format='json',
+        )
+        self.assertEqual(captain_fleet_res.status_code, 400)
+        self.assertIn('error', captain_fleet_res.data)
+        self.assertFalse(
+            self.RoleMenu.objects.filter(role=captain_role, menu=owner_fleet_menu).exists()
+        )
+
+    def test_assign_menu_allows_compatible_assignments(self):
+        owner_role = self.Role.objects.get(name='owner')
+        regulator_role = self.Role.objects.get(name='regulator')
+        owner_fleet_menu = self.Menu.objects.get(url='/owner/fleet')
+        staff_scales_menu = self.Menu.objects.get(url='/staff/scales')
+
+        self.client.force_authenticate(user=self.superadmin_user)
+
+        owner_res = self.client.post(
+            '/api/admin/role-menus/assign_menu/',
+            {
+                'role_id': owner_role.id,
+                'menu_id': owner_fleet_menu.id,
+                'permissions': {'can_view': True},
+            },
+            format='json',
+        )
+        self.assertEqual(owner_res.status_code, 200)
+        self.assertTrue(
+            self.RoleMenu.objects.filter(role=owner_role, menu=owner_fleet_menu).exists()
+        )
+
+        reg_scales_res = self.client.post(
+            '/api/admin/role-menus/assign_menu/',
+            {
+                'role_id': regulator_role.id,
+                'menu_id': staff_scales_menu.id,
+                'permissions': {'can_view': True},
+            },
+            format='json',
+        )
+        self.assertEqual(reg_scales_res.status_code, 200)
+        self.assertTrue(
+            self.RoleMenu.objects.filter(role=regulator_role, menu=staff_scales_menu).exists()
+        )
+
+    def test_patch_and_put_reject_existing_incompatible_role_menu(self):
+        owner_role = self.Role.objects.get(name='owner')
+        regulator_menu = self.Menu.objects.get(url='/regulator')
+        dirty_rm = self.RoleMenu.objects.create(
+            role=owner_role,
+            menu=regulator_menu,
+            can_view=True,
+        )
+
+        self.client.force_authenticate(user=self.superadmin_user)
+
+        patch_res = self.client.patch(
+            f'/api/admin/role-menus/{dirty_rm.id}/',
+            {'can_create': True},
+            format='json',
+        )
+        self.assertEqual(patch_res.status_code, 400)
+
+        put_res = self.client.put(
+            f'/api/admin/role-menus/{dirty_rm.id}/',
+            {
+                'can_view': True,
+                'can_create': False,
+                'can_edit': False,
+                'can_delete': False,
+            },
+            format='json',
+        )
+        self.assertEqual(put_res.status_code, 400)
+
+    def test_cleanup_incompatible_role_menus_and_sync_defaults_delete_cross_portal_rows(self):
+        from admin_module.menu_catalog import cleanup_incompatible_role_menus
+
+        owner_role = self.Role.objects.get(name='owner')
+        captain_role = self.Role.objects.get(name='captain')
+        regulator_menu = self.Menu.objects.get(url='/regulator')
+        owner_fleet_menu = self.Menu.objects.get(url='/owner/fleet')
+
+        self.RoleMenu.objects.create(role=owner_role, menu=regulator_menu, can_view=True)
+        self.RoleMenu.objects.create(role=captain_role, menu=owner_fleet_menu, can_view=True)
+        self.RoleMenu.objects.create(role=owner_role, menu=owner_fleet_menu, can_view=True)
+
+        cleaned = cleanup_incompatible_role_menus(role_menu_model=self.RoleMenu)
+        self.assertEqual(cleaned, 2)
+        self.assertFalse(
+            self.RoleMenu.objects.filter(role=owner_role, menu=regulator_menu).exists()
+        )
+        self.assertFalse(
+            self.RoleMenu.objects.filter(role=captain_role, menu=owner_fleet_menu).exists()
+        )
+        self.assertTrue(
+            self.RoleMenu.objects.filter(role=owner_role, menu=owner_fleet_menu).exists()
+        )
+
+        # Re-create cross-portal row and verify sync-defaults cleans it up
+        self.RoleMenu.objects.create(role=owner_role, menu=regulator_menu, can_view=True)
+        self.client.force_authenticate(user=self.superadmin_user)
+        sync_res = self.client.post('/api/admin/menus/sync-defaults/', {}, format='json')
+        self.assertEqual(sync_res.status_code, 200)
+        self.assertGreaterEqual(sync_res.data['cleaned_incompatible_role_menus'], 1)
+        self.assertFalse(
+            self.RoleMenu.objects.filter(role=owner_role, menu=regulator_menu).exists()
+        )
+        self.assertTrue(
+            self.RoleMenu.objects.filter(role=owner_role, menu=owner_fleet_menu).exists()
+        )
+
+    def test_permitted_menus_and_check_configured_permission_exclude_cross_portal_rows(self):
+        from admin_module.menu_catalog import (
+            check_configured_role_menu_permission,
+            get_user_permitted_menus,
+        )
+
+        owner_role = self.Role.objects.get(name='owner')
+        regulator_menu = self.Menu.objects.get(url='/regulator')
+        owner_fleet_menu = self.Menu.objects.get(url='/owner/fleet')
+
+        # Role has ONLY an incompatible RoleMenu row
+        self.RoleMenu.objects.create(role=owner_role, menu=regulator_menu, can_view=True)
+
+        permitted = get_user_permitted_menus(self.owner_user)
+        self.assertEqual(permitted, [])
+
+        # Must return False (NOT None fallback) when only an incompatible row exists
+        self.assertIs(
+            check_configured_role_menu_permission(
+                self.owner_user, url_paths=['/regulator'], method='GET'
+            ),
+            False,
+        )
+        self.assertIs(
+            check_configured_role_menu_permission(
+                self.owner_user, url_paths=['/owner/fleet'], method='GET'
+            ),
+            False,
+        )
+
+        # When compatible row also exists, only compatible menu is returned
+        self.RoleMenu.objects.create(role=owner_role, menu=owner_fleet_menu, can_view=True)
+        permitted_with_fleet = get_user_permitted_menus(self.owner_user)
+        self.assertEqual([m['url'] for m in permitted_with_fleet], ['/owner/fleet'])
+
+    def test_canonical_role_descriptions_and_migration_0004_replace_legacy_placeholders(self):
+        import importlib
+        from admin_module.menu_catalog import SYSTEM_ROLES, ensure_canonical_menus_and_roles
+
+        expected_by_name = {r['name']: r['description'] for r in SYSTEM_ROLES}
+        owner_role = self.Role.objects.get(name='owner')
+        captain_role = self.Role.objects.get(name='captain')
+
+        self.assertEqual(owner_role.description, expected_by_name['owner'])
+        self.assertEqual(captain_role.description, expected_by_name['captain'])
+        self.assertNotEqual(owner_role.description, 'Pemilik kapal')
+        self.assertNotEqual(captain_role.description, 'Nahkoda kapal')
+
+        # ensure_canonical_menus_and_roles updates legacy placeholders
+        owner_role.description = 'Pemilik kapal'
+        owner_role.save(update_fields=['description'])
+        captain_role.description = 'Nahkoda kapal'
+        captain_role.save(update_fields=['description'])
+
+        ensure_canonical_menus_and_roles(role_model=self.Role, menu_model=self.Menu)
+        owner_role.refresh_from_db()
+        captain_role.refresh_from_db()
+        self.assertEqual(owner_role.description, expected_by_name['owner'])
+        self.assertEqual(captain_role.description, expected_by_name['captain'])
+
+        # Migration 0004 cleans incompatible rows and updates legacy placeholders
+        migration_0004 = importlib.import_module(
+            'admin_module.migrations.0004_cleanup_cross_portal_role_menus'
+        )
+        regulator_menu = self.Menu.objects.get(url='/regulator')
+        self.RoleMenu.objects.create(role=owner_role, menu=regulator_menu, can_view=True)
+        owner_role.description = 'Pemilik kapal'
+        owner_role.save(update_fields=['description'])
+        captain_role.description = 'Nahkoda kapal'
+        captain_role.save(update_fields=['description'])
+
+        migration_0004.cleanup_cross_portal_role_menus(apps, None)
+        owner_role.refresh_from_db()
+        captain_role.refresh_from_db()
+        self.assertFalse(
+            self.RoleMenu.objects.filter(role=owner_role, menu=regulator_menu).exists()
+        )
+        self.assertEqual(owner_role.description, expected_by_name['owner'])
+        self.assertEqual(captain_role.description, expected_by_name['captain'])
+
+    def test_post_role_menus_direct_create_returns_400_without_integrity_error(self):
+        owner_role = self.Role.objects.get(name='owner')
+        regulator_menu = self.Menu.objects.get(url='/regulator')
+        initial_count = self.RoleMenu.objects.count()
+
+        self.client.force_authenticate(user=self.superadmin_user)
+
+        empty_res = self.client.post('/api/admin/role-menus/', {}, format='json')
+        self.assertEqual(empty_res.status_code, 400)
+        self.assertIn('error', empty_res.data)
+
+        direct_res = self.client.post(
+            '/api/admin/role-menus/',
+            {'role_id': owner_role.id, 'menu_id': regulator_menu.id, 'can_view': True},
+            format='json',
+        )
+        self.assertEqual(direct_res.status_code, 400)
+        self.assertIn('error', direct_res.data)
+        self.assertEqual(self.RoleMenu.objects.count(), initial_count)

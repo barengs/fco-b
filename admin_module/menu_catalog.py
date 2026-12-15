@@ -12,24 +12,47 @@ from django.db.models import Q
 SYSTEM_ROLES: Sequence[Dict[str, str]] = (
     {
         'name': 'superadmin',
-        'description': 'Super Administrator dengan kendali penuh tata kelola sistem',
+        'description': 'Pengelola utama sistem yang otomatis memiliki akses penuh ke seluruh halaman dan pengaturan.',
     },
     {
         'name': 'admin',
-        'description': 'Staf Administrator pelayanan dan operasional',
+        'description': 'Petugas lapangan dan dermaga yang mencatat hasil timbangan, memeriksa data kapal, serta mengelola laporan tangkapan.',
     },
     {
         'name': 'regulator',
-        'description': 'Pengawas / Inspektur Kuota Perikanan',
+        'description': 'Pengawas resmi KKP yang memeriksa kepatuhan kuota kapal, melihat perkiraan kuota, dan memeriksa keaslian data tangkapan.',
     },
     {
         'name': 'owner',
-        'description': 'Pemilik kapal',
+        'description': 'Pemilik kapal yang mengelola daftar kapal miliknya, menugaskan nahkoda, dan memantau hasil tangkapan serta tagihan PNBP.',
     },
     {
         'name': 'captain',
-        'description': 'Nahkoda kapal',
+        'description': 'Nahkoda yang memantau sisa kuota dan kondisi kapal yang dipimpinnya serta melihat riwayat tangkapan.',
     },
+)
+
+LEGACY_ROLE_PLACEHOLDER_DESCRIPTIONS = {
+    'super administrator dengan kendali penuh tata kelola sistem',
+    'staf administrator pelayanan dan operasional',
+    'pengawas / inspektur kuota perikanan',
+    'pemilik kapal',
+    'nahkoda kapal',
+    'administrator',
+    'pengawas',
+    'regulator',
+    'owner',
+    'captain',
+    'nahkoda',
+    'pemilik',
+}
+
+SUPERADMIN_EXCLUSIVE_URLS = (
+    '/admin/users',
+    '/admin/roles',
+    '/admin/quota',
+    '/admin/blockchain',
+    '/admin/iot-devices',
 )
 
 CANONICAL_MENUS: Sequence[Dict[str, Any]] = (
@@ -112,6 +135,76 @@ def resolve_rbac_module_key(url: Optional[str]) -> Optional[str]:
         if clean.startswith(f'{route_path}/'):
             return key
     return None
+
+
+def normalize_canonical_role_key(role_name: Optional[str]) -> str:
+    """Normalize raw role names/aliases into canonical role keys."""
+    raw = (role_name or '').strip().lower().replace('-', '_').replace(' ', '_')
+    cleaned = '_'.join(part for part in raw.split('_') if part)
+    if not cleaned:
+        return ''
+    if cleaned in ('superadmin', 'super_admin', 'super_administrator'):
+        return 'superadmin'
+    if cleaned in ('owner', 'pemilik', 'pemilik_kapal'):
+        return 'owner'
+    if cleaned in ('captain', 'nahkoda'):
+        return 'captain'
+    if cleaned in ('regulator', 'pengawas'):
+        return 'regulator'
+    if cleaned in ('admin', 'staff', 'staf', 'staf_lapangan'):
+        return 'admin'
+    return 'custom'
+
+
+def _matches_url_prefix(norm_url: str, prefix: str) -> bool:
+    return norm_url == prefix or norm_url.startswith(f'{prefix}/')
+
+
+def is_menu_allowed_for_role(role_name: Optional[str], menu_url: Optional[str]) -> bool:
+    """
+    Validate Role-Domain Compatibility Matrix for menu assignments and runtime filtering.
+    Matches frontend isMenuAllowedForRole contract.
+    """
+    role_key = normalize_canonical_role_key(role_name)
+    if not role_key:
+        return False
+    if role_key == 'superadmin':
+        return True
+
+    norm_url = normalize_menu_url(menu_url).lower()
+    if not norm_url or norm_url == '/':
+        return False
+
+    if role_key == 'owner':
+        return _matches_url_prefix(norm_url, '/owner')
+    if role_key == 'captain':
+        return _matches_url_prefix(norm_url, '/captain')
+    if role_key == 'regulator':
+        return _matches_url_prefix(norm_url, '/regulator') or (
+            resolve_rbac_module_key(norm_url) == 'scales'
+        )
+
+    # 'admin' / 'custom': all active routes except Super Admin-exclusive governance routes
+    return not any(_matches_url_prefix(norm_url, excl) for excl in SUPERADMIN_EXCLUSIVE_URLS)
+
+
+def cleanup_incompatible_role_menus(role_menu_model=None) -> int:
+    """Idempotently delete invalid cross-portal RoleMenu rows."""
+    if role_menu_model is None:
+        from .models import RoleMenu as DefaultRoleMenu
+
+        role_menu_model = DefaultRoleMenu
+
+    incompatible_ids: List[int] = []
+    for rm in role_menu_model.objects.select_related('role', 'menu').all():
+        if not is_menu_allowed_for_role(rm.role.name, rm.menu.url):
+            incompatible_ids.append(rm.id)
+
+    if not incompatible_ids:
+        return 0
+
+    role_menu_model.objects.filter(id__in=incompatible_ids).delete()
+    return len(incompatible_ids)
 
 
 def is_superadmin_user(
@@ -222,9 +315,11 @@ def ensure_canonical_menus_and_roles(role_model=None, menu_model=None) -> Dict[s
                 description=r_data['description'],
             )
             created_roles += 1
-        elif not existing_role.description:
-            existing_role.description = r_data['description']
-            existing_role.save(update_fields=['description'])
+        else:
+            current_desc = (existing_role.description or '').strip()
+            if not current_desc or current_desc.lower() in LEGACY_ROLE_PLACEHOLDER_DESCRIPTIONS:
+                existing_role.description = r_data['description']
+                existing_role.save(update_fields=['description'])
 
     created_menus = ensure_canonical_menus(menu_model=menu_model)
     return {'created_roles': created_roles, 'created_menus': created_menus}
@@ -359,7 +454,7 @@ def get_user_permitted_menus(
 
     rms = (
         RoleMenu.objects.filter(role_filter, can_view=True, menu__is_active=True)
-        .select_related('menu')
+        .select_related('role', 'menu')
         .order_by('menu__order', 'id')
     )
 
@@ -367,6 +462,8 @@ def get_user_permitted_menus(
     ordered_keys: List[str] = []
 
     for rm in rms:
+        if not is_menu_allowed_for_role(rm.role.name, rm.menu.url):
+            continue
         norm_url = normalize_menu_url(rm.menu.url).lower() or f'menu:{rm.menu_id}'
         if norm_url not in by_url:
             by_url[norm_url] = {
@@ -417,7 +514,7 @@ def check_configured_role_menu_permission(
         role_filter |= Q(role__name__iexact=name.strip())
 
     role_menus = list(
-        RoleMenu.objects.filter(role_filter, menu__is_active=True).select_related('menu')
+        RoleMenu.objects.filter(role_filter, menu__is_active=True).select_related('role', 'menu')
     )
     if not role_menus:
         return None
@@ -427,6 +524,8 @@ def check_configured_role_menu_permission(
 
     matched: List[Any] = []
     for rm in role_menus:
+        if not is_menu_allowed_for_role(rm.role.name, rm.menu.url):
+            continue
         rm_url = normalize_menu_url(rm.menu.url).lower()
         rm_mod = resolve_rbac_module_key(rm_url)
         if rm_url in target_urls or (rm_mod and rm_mod in target_modules):

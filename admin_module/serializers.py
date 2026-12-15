@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .menu_catalog import normalize_menu_url
+from .menu_catalog import is_menu_allowed_for_role, normalize_menu_url
 from .models import Role, UserRole, Menu, RoleMenu, AdminProfile
 from owners.models import CustomUser
 
@@ -121,6 +121,16 @@ class RoleMenuSerializer(serializers.ModelSerializer):
     class Meta:
         model = RoleMenu
         fields = ['id', 'role', 'menu', 'can_view', 'can_create', 'can_edit', 'can_delete', 'assigned_at']
+
+    def validate(self, attrs):
+        if self.instance is not None and not is_menu_allowed_for_role(
+            self.instance.role.name, self.instance.menu.url
+        ):
+            raise serializers.ValidationError(
+                f"Menu '{self.instance.menu.name}' tidak dapat ditetapkan ke peran "
+                f"'{self.instance.role.name}' karena berada di luar cakupan akses peran tersebut."
+            )
+        return attrs
 
 class AdminUserSerializer(serializers.ModelSerializer):
     admin_profile = serializers.SerializerMethodField()
