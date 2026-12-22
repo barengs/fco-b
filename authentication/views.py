@@ -110,6 +110,30 @@ class AuthViewSet(viewsets.ViewSet):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        client_app = (request.META.get('HTTP_X_CLIENT_APP') or '').strip().lower()
+        if client_app == 'fishpro-mobile':
+            primary_role = (result.get('user_as') or '').strip().lower()
+            roles = [str(r).strip().lower() for r in (result.get('roles') or [])]
+            if primary_role not in ('owner', 'captain') and not any(
+                r in ('owner', 'captain') for r in roles
+            ):
+                role_label = primary_role or 'akun ini'
+                security_logger.warning(
+                    "mobile_login_blocked username=%s role=%s",
+                    username,
+                    role_label,
+                )
+                return Response(
+                    {
+                        'error': (
+                            f'Akses untuk peran "{role_label}" hanya tersedia di Dashboard Web. '
+                            'Aplikasi mobile khusus untuk Pemilik Kapal dan Nahkoda.'
+                        ),
+                        'error_code': 'mobile_role_forbidden',
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
         return Response(result, status=status.HTTP_200_OK)
 
     @extend_schema(
