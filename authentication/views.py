@@ -365,6 +365,7 @@ class AuthViewSet(viewsets.ViewSet):
                     'is_superuser': role_ctx['is_superuser'],
                     'auto_lock_minutes': int(getattr(request.user, 'auto_lock_minutes', 0) or 0),
                     'profile': profile_data,
+                    'role_avatar': self.auth_service.get_role_avatar(role_ctx['user_as']),
                     'menus': role_ctx['menus'],
                 },
                 status=status.HTTP_200_OK,

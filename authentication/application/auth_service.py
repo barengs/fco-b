@@ -90,6 +90,23 @@ class AuthApplicationService:
         """Return latest permitted menus for authenticated profile sync."""
         return self._resolve_user_role_context(user)['menus']
 
+    def get_role_avatar(self, role: str) -> Optional[Dict[str, Any]]:
+        """Fetch default SVG avatar payload for a role from the database."""
+        from ..models import RoleAvatar
+
+        normalized = (role or '').strip().lower()
+        if not normalized:
+            return None
+        avatar = RoleAvatar.objects.filter(role=normalized).first()
+        if avatar is None:
+            return None
+        return {
+            'role': avatar.role,
+            'label': avatar.label,
+            'bg_hex': avatar.bg_hex,
+            'svg': avatar.svg_content,
+        }
+
     def _create_login_response(self, user, remember_me: bool = True) -> Dict[str, Any]:
         """Build standard authenticated payload with tokens, roles, and profile."""
         from rest_framework.authtoken.models import Token
@@ -110,6 +127,7 @@ class AuthApplicationService:
             'is_superuser': role_ctx['is_superuser'],
             'auto_lock_minutes': int(getattr(user, 'auto_lock_minutes', 0) or 0),
             'profile': self.get_user_profile(user),
+            'role_avatar': self.get_role_avatar(role_ctx['user_as']),
             'menus': role_ctx['menus'],
         }
 
@@ -286,6 +304,7 @@ class AuthApplicationService:
                     'user_as': user.role,
                     'roles': [user.role],
                     'profile': self._build_profile_response(user, role, profile),
+                    'role_avatar': self.get_role_avatar(user.role),
                 }
         except ValueError as ve:
             return {'error_message': str(ve)}
