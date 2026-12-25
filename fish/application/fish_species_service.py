@@ -10,6 +10,7 @@ from typing import List, Optional
 
 from django.apps import apps
 from django.core.exceptions import ValidationError
+from django.db import transaction
 
 from ..domain.fish_domain import FishSpeciesDomainService
 
@@ -190,7 +191,11 @@ class FishSpeciesApplicationService:
     ) -> dict:
         """Import fish species from CSV string or file content."""
         if clear_existing:
-            self.model.objects.all().delete()
+            CatchDetail = self._get_model('catches', 'CatchDetail')
+            if CatchDetail.objects.exists():
+                return {
+                    'error': 'Tidak dapat menghapus seluruh spesies (clear_existing) karena masih terdapat riwayat tangkapan yang terhubung.'
+                }
 
         try:
             if hasattr(csv_data, 'read'):
@@ -201,56 +206,64 @@ class FishSpeciesApplicationService:
                 csv_string = str(csv_data)
 
             reader = csv.DictReader(StringIO(csv_string))
+            if not reader.fieldnames or 'name' not in reader.fieldnames:
+                return {'error': 'Format CSV spesies harus menyertakan kolom header "name".'}
+
+            rows = list(reader)
             created_count = 0
             updated_count = 0
             error_count = 0
             error_details = []
 
-            for row_num, row in enumerate(reader, start=1):
-                try:
-                    name = row.get('name', '').strip()
-                    scientific_name = row.get('scientific_name', '').strip() or None
-                    description = row.get('description', '').strip() or None
+            with transaction.atomic():
+                if clear_existing:
+                    self.model.objects.all().delete()
 
-                    if not name:
-                        error_details.append(f'Baris {row_num}: Nama ikan wajib diisi.')
+                for row_num, row in enumerate(rows, start=1):
+                    try:
+                        name = row.get('name', '').strip()
+                        scientific_name = row.get('scientific_name', '').strip() or None
+                        description = row.get('description', '').strip() or None
+
+                        if not name:
+                            error_details.append(f'Baris {row_num}: Nama ikan wajib diisi.')
+                            error_count += 1
+                            continue
+
+                        species, created = self.model.objects.get_or_create(
+                            name=name,
+                            defaults={
+                                'scientific_name': scientific_name,
+                                'description': description,
+                            },
+                        )
+
+                        if created:
+                            created_count += 1
+                        else:
+                            updated = False
+                            if scientific_name and species.scientific_name != scientific_name:
+                                species.scientific_name = scientific_name
+                                updated = True
+                            if description and species.description != description:
+                                species.description = description
+                                updated = True
+                            if updated:
+                                species.save()
+                                updated_count += 1
+
+                    except ValidationError as ve:
+                        logger.warning("Validasi spesies baris %s gagal: %s", row_num, ve)
+                        error_details.append(
+                            f'Baris {row_num}: Data spesies tidak valid.'
+                        )
                         error_count += 1
-                        continue
-
-                    species, created = self.model.objects.get_or_create(
-                        name=name,
-                        defaults={
-                            'scientific_name': scientific_name,
-                            'description': description,
-                        },
-                    )
-
-                    if created:
-                        created_count += 1
-                    else:
-                        updated = False
-                        if scientific_name and species.scientific_name != scientific_name:
-                            species.scientific_name = scientific_name
-                            updated = True
-                        if description and species.description != description:
-                            species.description = description
-                            updated = True
-                        if updated:
-                            species.save()
-                            updated_count += 1
-
-                except ValidationError as ve:
-                    logger.warning("Validasi spesies baris %s gagal: %s", row_num, ve)
-                    error_details.append(
-                        f'Baris {row_num}: Data spesies tidak valid.'
-                    )
-                    error_count += 1
-                except Exception:
-                    logger.exception("Gagal memproses spesies baris %s", row_num)
-                    error_details.append(
-                        f'Baris {row_num}: Data baris gagal diproses.'
-                    )
-                    error_count += 1
+                    except Exception:
+                        logger.exception("Gagal memproses spesies baris %s", row_num)
+                        error_details.append(
+                            f'Baris {row_num}: Data baris gagal diproses.'
+                        )
+                        error_count += 1
 
             return {
                 'message': 'Data spesies berhasil diimpor.',

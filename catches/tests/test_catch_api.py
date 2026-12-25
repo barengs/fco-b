@@ -208,3 +208,90 @@ class FishCatchWithDetailsAPITestCase(TestCase):
         self.assertIn('ship_registration', content)
         self.assertIn('fish_species_name', content)
         self.assertIn('Tuna Sirip Kuning', content)
+
+    def test_quota_exceeded_rolls_back_catch_and_blockchain(self):
+        from decimal import Decimal
+        from django.utils import timezone
+        from blockchain.models import BlockchainBlock
+        from catches.models import FishCatch
+        from ships.models import Quota
+
+        Quota.objects.create(
+            ship=self.ship,
+            year=timezone.localdate().year,
+            quota=Decimal("100.00"),
+            remaining_quota=Decimal("100.00"),
+        )
+        self.client.force_authenticate(user=self.user)
+        before_catches = FishCatch.objects.count()
+        before_blocks = BlockchainBlock.objects.count()
+
+        res = self.client.post(
+            "/api/catches/fish-catches-with-details/",
+            {
+                "ship": self.ship.registration_number,
+                "catch_date": str(timezone.localdate()),
+                "catch_type": "pelagic",
+                "location_latitude": "-6.10",
+                "location_longitude": "106.80",
+                "catch_details": [
+                    {
+                        "fish_species": self.fish_species1.id,
+                        "quantity": "150.00",
+                        "unit": "kg",
+                    }
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(FishCatch.objects.count(), before_catches)
+        self.assertEqual(BlockchainBlock.objects.count(), before_blocks)
+
+    def test_ton_unit_normalization_quota_and_single_blockchain_record(self):
+        from decimal import Decimal
+        from django.utils import timezone
+        from blockchain.models import BlockchainBlock, FishCatchTransaction
+        from catches.application.dashboard_service import get_owner_dashboard_summary
+        from ships.models import Quota
+
+        quota = Quota.objects.create(
+            ship=self.ship,
+            year=timezone.localdate().year,
+            quota=Decimal("5000.00"),
+            remaining_quota=Decimal("5000.00"),
+        )
+        self.client.force_authenticate(user=self.user)
+        before_blocks = BlockchainBlock.objects.count()
+
+        res = self.client.post(
+            "/api/catches/fish-catches-with-details/",
+            {
+                "ship": self.ship.registration_number,
+                "catch_date": str(timezone.localdate()),
+                "catch_type": "pelagic",
+                "location_latitude": "-6.10",
+                "location_longitude": "106.80",
+                "catch_details": [
+                    {
+                        "fish_species": self.fish_species1.id,
+                        "quantity": "1.50",
+                        "unit": "ton",
+                    }
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        quota.refresh_from_db()
+        self.assertEqual(quota.remaining_quota, Decimal("3500.00"))
+        self.assertEqual(BlockchainBlock.objects.count(), before_blocks + 1)
+        self.assertEqual(FishCatchTransaction.objects.filter(fish_catch_id=res.data["id"]).count(), 1)
+
+        summary = get_owner_dashboard_summary(self.user)
+        self.assertEqual(summary["kpi"]["total_volume_kg"], 1500.0)
+
+    def test_pnbp_predict_forbidden_for_owner(self):
+        self.client.force_authenticate(user=self.user)
+        res = self.client.post("/api/catches/pnbp/predict/", {}, format="json")
+        self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)

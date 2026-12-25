@@ -4,6 +4,3 @@ class BlockchainConfig(AppConfig):
     default_auto_field = 'django.db.models.BigAutoField'
     name = 'blockchain'
     verbose_name = 'Blockchain Module'
-    
-    def ready(self):
-        import blockchain.signals

@@ -137,6 +137,9 @@ class BlockchainApplicationService:
         if not details:
             return []
 
+        if self.transaction_model.objects.filter(fish_catch=fish_catch).exists():
+            return []
+
         # Find active quota for this ship and year
         quota_model = self._get_model('ships', 'Quota')
         quota_obj = quota_model.objects.filter(

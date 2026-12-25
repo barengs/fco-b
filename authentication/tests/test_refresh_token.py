@@ -3,7 +3,8 @@ from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
 from rest_framework.authtoken.models import Token
 from rest_framework import status
-from datetime import datetime, timedelta
+from datetime import timedelta
+from django.utils import timezone
 from authentication.models import RefreshToken
 
 User = get_user_model()
@@ -27,7 +28,7 @@ class RefreshTokenTestCase(TestCase):
         self.auth_token = Token.objects.create(user=self.user)
         
         # Create refresh token
-        expires_at = datetime.now() + timedelta(days=7)
+        expires_at = timezone.now() + timedelta(days=7)
         self.refresh_token = RefreshToken.generate_token(self.user, expires_at)
 
     def test_login_returns_refresh_token(self):
@@ -66,7 +67,7 @@ class RefreshTokenTestCase(TestCase):
     def test_refresh_with_expired_token(self):
         """Test that refresh with expired token returns error"""
         # Create an expired refresh token
-        expired_at = datetime.now() - timedelta(days=1)
+        expired_at = timezone.now() - timedelta(days=1)
         expired_token = RefreshToken.generate_token(self.user, expired_at)
         
         response = self.client.post(self.refresh_url, {

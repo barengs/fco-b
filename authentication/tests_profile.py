@@ -166,3 +166,24 @@ class ProfileAndPasswordSelfServiceTests(TestCase):
         self.assertEqual(login_res.status_code, 200)
         self.assertEqual(login_res.data["auto_lock_minutes"], 15)
         self.assertEqual(login_res.data["profile"]["auto_lock_minutes"], 15)
+
+    def test_password_reset_request_dispatches_otp_email(self):
+        import re
+        from django.core import mail
+        from rest_framework.test import APIClient
+
+        if not self.owner_user.email:
+            self.owner_user.email = "owner_reset@fishpro.id"
+            self.owner_user.save(update_fields=["email"])
+
+        mail.outbox.clear()
+        anon_client = APIClient()
+        res = anon_client.post(
+            "/api/auth/reset-password/request/",
+            {"identifier": self.owner_user.email},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn(self.owner_user.email, mail.outbox[0].to)
+        self.assertRegex(mail.outbox[0].body, r"\b\d{6}\b")

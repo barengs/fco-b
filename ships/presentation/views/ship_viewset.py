@@ -9,8 +9,9 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.decorators import action
 from drf_spectacular.utils import extend_schema_view, extend_schema
-from django.db import models
+from django.db import models, transaction
 
+from admin_module.presentation.permissions import is_privileged_operator
 from ...models import Ship
 from ...serializers import ShipSerializer
 from ..permissions import IsShipOwnerOrAdmin
@@ -54,19 +55,12 @@ class ShipViewSet(viewsets.ModelViewSet):
     """
     ViewSet untuk mengelola kapal penangkap ikan.
     """
-    queryset = Ship.objects.select_related('owner', 'captain').prefetch_related('quotas').all()
+    queryset = Ship.objects.select_related('owner', 'captain').prefetch_related('quotas').all().order_by('id')
     serializer_class = ShipSerializer
     permission_classes = [permissions.IsAuthenticated, IsShipOwnerOrAdmin]
 
     def _is_privileged(self, user) -> bool:
-        return bool(
-            user
-            and (
-                getattr(user, 'role', '') in ('admin', 'superadmin', 'regulator')
-                or user.is_staff
-                or user.is_superuser
-            )
-        )
+        return is_privileged_operator(user)
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -280,18 +274,26 @@ class ShipViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        if clear_existing:
-            user = request.user
-            is_admin = user and (user.is_superuser or getattr(user, 'role', '') in ('admin', 'superadmin') or user.is_staff)
-            if not is_admin:
-                return Response(
-                    {'error': 'Maaf, hanya administrator yang diizinkan menghapus seluruh data sebelum impor.'},
-                    status=status.HTTP_403_FORBIDDEN
-                )
-            Ship._default_manager.all().delete()
-
         try:
-            result = ShipCsvService.parse_and_import(csv_file_upload=csv_file_upload, csv_data=csv_data)
+            with transaction.atomic():
+                if clear_existing:
+                    user = request.user
+                    is_admin = user and (user.is_superuser or getattr(user, 'role', '') in ('admin', 'superadmin') or user.is_staff)
+                    if not is_admin:
+                        return Response(
+                            {'error': 'Maaf, hanya administrator yang diizinkan menghapus seluruh data sebelum impor.'},
+                            status=status.HTTP_403_FORBIDDEN
+                        )
+                    from catches.models import FishCatch
+                    from ships.models import Quota
+                    if FishCatch._default_manager.exists() or Quota._default_manager.exists():
+                        return Response(
+                            {'error': 'Tidak dapat menghapus seluruh kapal (clear_existing) karena masih terdapat riwayat tangkapan atau kuota aktif.'},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                    Ship._default_manager.all().delete()
+
+                result = ShipCsvService.parse_and_import(csv_file_upload=csv_file_upload, csv_data=csv_data)
             return Response({
                 'message': 'Data kapal berhasil diimpor.',
                 **result

@@ -6,6 +6,7 @@ Orchestrates business logic between domain and infrastructure.
 import logging
 from typing import Optional, List, Dict, Any
 from django.apps import apps
+from django.db import transaction
 
 from ..domain.region_domain import RegionDomain, RegionValidationResult, RegionService
 
@@ -193,9 +194,6 @@ class RegionApplicationService:
         import csv
         from io import StringIO
 
-        if clear_existing:
-            self.region_model._default_manager.all().delete()
-
         csv_file = StringIO(csv_data)
         reader = csv.DictReader(csv_file)
 
@@ -205,68 +203,80 @@ class RegionApplicationService:
                 'errors': ['Format CSV tidak sesuai. Pastikan header berisi kolom nama, code, dan deskripsi.']
             }
 
+        if clear_existing:
+            CatchDetail = self._get_model('catches', 'CatchDetail')
+            if CatchDetail.objects.filter(wpp__isnull=False).exists():
+                return {
+                    'success': False,
+                    'errors': ['Tidak dapat menghapus seluruh wilayah (clear_existing) karena masih ada laporan tangkapan yang memakai data WPP.'],
+                }
+
         created_count = 0
         updated_count = 0
         error_count = 0
         error_details = []
 
-        for row_num, row in enumerate(reader, start=2):  # Start at 2 because header is row 1
-            nama = (row.get('nama') or '').strip()
-            code = (row.get('code') or '').strip()
-            deskripsi = (row.get('deskripsi') or '').strip()
+        with transaction.atomic():
+            if clear_existing:
+                self.region_model._default_manager.all().delete()
 
-            if not nama:
-                error_details.append(f'Baris {row_num}: Nama wajib diisi.')
-                error_count += 1
-                continue
+            for row_num, row in enumerate(reader, start=2):  # Start at 2 because header is row 1
+                nama = (row.get('nama') or '').strip()
+                code = (row.get('code') or '').strip()
+                deskripsi = (row.get('deskripsi') or '').strip()
 
-            if not code:
-                error_details.append(f'Baris {row_num}: Kode wajib diisi.')
-                error_count += 1
-                continue
+                if not nama:
+                    error_details.append(f'Baris {row_num}: Nama wajib diisi.')
+                    error_count += 1
+                    continue
 
-            # Validate
-            validation_result = RegionService.validate_region_data(
-                name=nama,
-                code=code,
-                description=deskripsi
-            )
+                if not code:
+                    error_details.append(f'Baris {row_num}: Kode wajib diisi.')
+                    error_count += 1
+                    continue
 
-            if not validation_result.is_valid:
-                error_details.append(f'Baris {row_num}: {"; ".join(validation_result.errors)}')
-                error_count += 1
-                continue
-
-            # Format
-            formatted = RegionService.format_region_data(
-                name=nama,
-                code=code,
-                description=deskripsi
-            )
-
-            # Check if code exists
-            existing = self.region_model.objects.filter(code=formatted['code']).first()
-            if existing:
-                if existing.nama != formatted['name'] or (existing.deskripsi or '') != formatted['description']:
-                    # Update existing
-                    existing.nama = formatted['name']
-                    existing.deskripsi = formatted['description']
-                    existing.save()
-                    updated_count += 1
-                continue
-
-            # Create new
-            try:
-                self.region_model.objects.create(
-                    nama=formatted['name'],
-                    code=formatted['code'],
-                    deskripsi=formatted['description']
+                # Validate
+                validation_result = RegionService.validate_region_data(
+                    name=nama,
+                    code=code,
+                    description=deskripsi
                 )
-                created_count += 1
-            except Exception:
-                logger.exception("Gagal menyimpan wilayah baris %s", row_num)
-                error_details.append(f'Baris {row_num}: Data wilayah gagal disimpan.')
-                error_count += 1
+
+                if not validation_result.is_valid:
+                    error_details.append(f'Baris {row_num}: {"; ".join(validation_result.errors)}')
+                    error_count += 1
+                    continue
+
+                # Format
+                formatted = RegionService.format_region_data(
+                    name=nama,
+                    code=code,
+                    description=deskripsi
+                )
+
+                # Check if code exists
+                existing = self.region_model.objects.filter(code=formatted['code']).first()
+                if existing:
+                    if existing.nama != formatted['name'] or (existing.deskripsi or '') != formatted['description']:
+                        # Update existing
+                        existing.nama = formatted['name']
+                        existing.deskripsi = formatted['description']
+                        existing.save()
+                        updated_count += 1
+                    continue
+
+                # Create new
+                try:
+                    self.region_model.objects.create(
+                        nama=formatted['name'],
+                        code=formatted['code'],
+                        deskripsi=formatted['description']
+                    )
+                    created_count += 1
+                except Exception:
+                    logger.exception("Gagal menyimpan wilayah baris %s", row_num)
+                    error_details.append(f'Baris {row_num}: Data wilayah gagal disimpan.')
+                    error_count += 1
 
         return {
             'success': True if error_count == 0 else False,

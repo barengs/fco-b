@@ -21,7 +21,7 @@ The blockchain module automatically records fish catch reports in an immutable l
 
 ### 3. Automation
 
-- Django signals automatically trigger blockchain recording when [CatchDetail](file:///Users/ROFI/Develop/proyek/fco_project/catches/models.py#L23-L36) objects are created
+- `FishCatchWithDetailsSerializer.create()`, `CatchDetailViewSet.perform_create()`, and `SmartScaleApplicationService.save_catch_from_scale()` trigger `BlockchainApplicationService.record_catch_transaction()` automatically once per catch report (with idempotency check)
 - No manual intervention required for recording
 
 ### 4. API Endpoints
@@ -58,9 +58,9 @@ For each fish catch report, the following data is recorded:
 
 This is a simplified blockchain implementation for educational purposes:
 
-- Uses SHA256 hashing
-- Simple proof-of-work with hash prefix requirement
-- Automatic recording via Django signals
+- Uses SHA256 hashing (`default=timezone.now` truncated to whole seconds `microsecond=0`)
+- Proof-of-work (`0000` in `BlockchainApplicationService`, `00` in `utils`)
+- Automatic single recording via application services
 - JSON data storage in blocks
 
 ## Future Enhancements

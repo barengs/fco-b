@@ -4,10 +4,12 @@ Aggregates KPIs, quota compliance radars, PNBP series, and role-scoped summaries
 """
 
 import math
+from decimal import Decimal
 from datetime import datetime, timedelta
 from django.db import models
-from django.db.models import Sum, Count, F
+from django.db.models import Case, Count, DecimalField, F, Sum, When
 from django.db.models.functions import TruncMonth
+from django.utils import timezone
 
 from ..models import FishCatch, CatchDetail, Tariff
 from ..domain.pnbp_rules import PnbpRules
@@ -23,6 +25,18 @@ class OwnerDashboardPermissionError(PermissionError):
     """Raised when a non-privileged user attempts to inspect another owner's dashboard."""
 
 
+def _volume_kg_expr():
+    """SQL expression normalizing CatchDetail.quantity (ton or kg) to kilograms."""
+    return Case(
+        When(
+            unit__iregex=r'^\s*(ton|tons|tonnes|t)\s*$',
+            then=F('quantity') * Decimal('1000.0'),
+        ),
+        default=F('quantity'),
+        output_field=DecimalField(max_digits=18, decimal_places=2),
+    )
+
+
 def get_pnbp_monthly_series() -> list:
     """
     Menghitung agregasi bulanan PNBP dan volume tangkapan riil dari database.
@@ -33,7 +47,7 @@ def get_pnbp_monthly_series() -> list:
         .annotate(month=TruncMonth('fish_catch__catch_date'))
         .values('month')
         .annotate(
-            total_volume=Sum('quantity'),
+            total_volume=Sum(_volume_kg_expr()),
             total_value=Sum('value'),
             total_pnbp=Sum('pnbp'),
             total_records=Count('id'),
@@ -110,7 +124,7 @@ def get_admin_dashboard_summary() -> dict:
     total_catches = FishCatch.objects.count()
 
     catches_agg = CatchDetail.objects.aggregate(
-        total_vol=Sum('quantity'),
+        total_vol=Sum(_volume_kg_expr()),
         total_val=Sum('value'),
         total_pnbp=Sum('pnbp'),
     )
@@ -129,7 +143,7 @@ def get_admin_dashboard_summary() -> dict:
         CatchDetail.objects
         .filter(wpp__isnull=False)
         .values('wpp__code', 'wpp__nama')
-        .annotate(volume=Sum('quantity'), count=Count('id'))
+        .annotate(volume=Sum(_volume_kg_expr()), count=Count('id'))
         .order_by('-volume')
     )
     wpp_distribution = [
@@ -142,9 +156,10 @@ def get_admin_dashboard_summary() -> dict:
         for w in wpp_agg
     ]
 
+    current_year = timezone.localdate().year
     ships_with_quota = (
         Ship.objects
-        .filter(quotas__is_active=True, quotas__year=2026)
+        .filter(quotas__is_active=True, quotas__year=current_year)
         .annotate(rem_quota=F('quotas__remaining_quota'), tot_quota=F('quotas__quota'))
         .values('id', 'name', 'registration_number', 'rem_quota', 'tot_quota')
     )
@@ -191,8 +206,26 @@ def get_admin_dashboard_summary() -> dict:
 
 def get_regulator_dashboard_summary() -> dict:
     """Aggregate national quota compliance radar, IoT scale status, and blockchain stats."""
+    current_year = timezone.localdate().year
     total_ships = Ship.objects.filter(active=True).count()
-    active_quotas = Quota.objects.filter(is_active=True, year=2026).select_related('ship')
+    active_quotas = list(
+        Quota.objects.filter(is_active=True, year=current_year).select_related('ship')
+    )
+    radar_ship_ids = [q.ship_id for q in active_quotas]
+    latest_wpp_by_ship = {}
+    if radar_ship_ids:
+        for row in (
+            CatchDetail.objects.filter(
+                fish_catch__ship_id__in=radar_ship_ids,
+                wpp__isnull=False,
+            )
+            .select_related('wpp', 'fish_catch')
+            .order_by('fish_catch__ship_id', '-fish_catch__catch_date', '-id')
+        ):
+            sid = row.fish_catch.ship_id
+            if sid not in latest_wpp_by_ship:
+                latest_wpp_by_ship[sid] = row.wpp.code
+
     critical_count = 0
     warning_count = 0
     vessels_radar = []
@@ -210,7 +243,7 @@ def get_regulator_dashboard_summary() -> dict:
             'ship_id': q.ship_id,
             'name': q.ship.name,
             'reg': q.ship.registration_number,
-            'wpp_code': '712' if '0550' in q.ship.registration_number else '573',
+            'wpp_code': latest_wpp_by_ship.get(q.ship_id) or '',
             'quota_percentage': pct,
             'remaining_quota_kg': rem,
             'status': 'Kritis' if pct < 15 else ('Waspada' if pct < 35 else 'Aman'),
@@ -272,7 +305,7 @@ def get_owner_dashboard_summary(user, owner_id=None) -> dict:
 
     fleet_catches = CatchDetail.objects.filter(fish_catch__ship_id__in=ship_ids)
     catches_agg = fleet_catches.aggregate(
-        total_vol=Sum('quantity'),
+        total_vol=Sum(_volume_kg_expr()),
         total_val=Sum('value'),
         total_pnbp=Sum('pnbp'),
         total_count=Count('id'),
@@ -286,7 +319,11 @@ def get_owner_dashboard_summary(user, owner_id=None) -> dict:
             base_price_per_kg=18000.0,
         ))
 
-    quotas = Quota.objects.filter(ship_id__in=ship_ids, is_active=True, year=2026)
+    current_year = timezone.localdate().year
+    quotas = list(
+        Quota.objects.filter(ship_id__in=ship_ids, is_active=True, year=current_year)
+    )
+    quota_by_ship = {q.ship_id: q for q in quotas}
     pct_list = []
     for q in quotas:
         tot = float(q.quota or 0)
@@ -299,7 +336,7 @@ def get_owner_dashboard_summary(user, owner_id=None) -> dict:
 
     fleet_data = []
     for s in fleet_ships:
-        q = quotas.filter(ship_id=s.id).first()
+        q = quota_by_ship.get(s.id)
         has_q = q is not None and float(q.quota or 0) > 0
         rem = float(q.remaining_quota or 0) if has_q else 0
         tot = float(q.quota or 0) if has_q else 0
@@ -390,11 +427,12 @@ def get_captain_dashboard_summary(user) -> dict:
     ship_catches_agg = {'total_vol': 0.0, 'total_pnbp': 0.0, 'total_count': 0}
 
     if target_ship:
-        q = Quota.objects.filter(ship=target_ship, is_active=True, year=2026).first()
+        current_year = timezone.localdate().year
+        q = Quota.objects.filter(ship=target_ship, is_active=True, year=current_year).first()
         if q:
             tot = float(q.quota or 0)
             rem = float(q.remaining_quota or 0)
-            used = float(q.used_quota or (tot - rem))
+            used = max(0.0, tot - rem)
             pct = QuotaPolicy.calculate_remaining_percentage(tot, used)
             quota_data = {
                 'year': q.year,
@@ -418,7 +456,7 @@ def get_captain_dashboard_summary(user) -> dict:
 
         details_qs = CatchDetail.objects.filter(fish_catch__ship=target_ship)
         agg = details_qs.aggregate(
-            total_vol=Sum('quantity'),
+            total_vol=Sum(_volume_kg_expr()),
             total_pnbp=Sum('pnbp'),
             total_count=Count('id'),
         )

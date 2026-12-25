@@ -3,15 +3,17 @@ from decimal import Decimal
 import json
 from django.apps import apps
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
 from admin_module.menu_catalog import ensure_canonical_menus_and_roles
+from blockchain.application.blockchain_service import BlockchainApplicationService
 from blockchain.models import BlockchainBlock, FishCatchTransaction
 from catches.models import CatchDetail, FishCatch
 from fish.models import FishSpecies
 from owners.models import Captain, CustomUser, Owner
-from ships.models import Ship
+from ships.models import Quota, Ship
 
 
 class ShipValidationTests(TestCase):
@@ -459,6 +461,7 @@ class CaptainAndOwnerCrossModuleScopingTests(TestCase):
             quantity=Decimal("120.00"),
             unit="kg",
         )
+        BlockchainApplicationService().record_catch_transaction(self.catch_a)
 
         self.catch_b = FishCatch.objects.create(
             ship=self.ship_b,
@@ -497,6 +500,12 @@ class CaptainAndOwnerCrossModuleScopingTests(TestCase):
         self.capt_client.force_authenticate(user=self.captain_a_user)
 
     def test_captain_profile_exposes_captain_id_and_dashboard_prefers_active_ship(self):
+        Quota.objects.create(
+            ship=self.ship_a,
+            year=timezone.localdate().year,
+            quota=Decimal("1000.00"),
+            remaining_quota=Decimal("880.00"),
+        )
         profile_res = self.capt_client.get("/api/auth/profile/")
         self.assertEqual(profile_res.status_code, status.HTTP_200_OK)
         self.assertEqual(profile_res.data["profile"]["captain_id"], self.captain_a.id)
@@ -505,6 +514,7 @@ class CaptainAndOwnerCrossModuleScopingTests(TestCase):
         dash_res = self.capt_client.get("/api/dashboard/captain/")
         self.assertEqual(dash_res.status_code, status.HTTP_200_OK)
         self.assertEqual(dash_res.data["ship"]["id"], self.ship_a.id)
+        self.assertEqual(dash_res.data["quota"]["used_quota_kg"], 120.0)
         # Captain dashboard last_block_hash must match ship_a's block, NOT later ship_b's block_b
         ship_a_block = (
             BlockchainBlock.objects.filter(transactions__fish_catch__ship=self.ship_a)
@@ -666,3 +676,36 @@ class CaptainAndOwnerCrossModuleScopingTests(TestCase):
             owner_a_client.post("/api/catches/fish-catches-with-details/import_csv/", csv_body, format="json").status_code,
             status.HTTP_403_FORBIDDEN,
         )
+
+    def test_captain_ownership_idor_blocked_and_clear_existing_safeguard(self):
+        owner_a_client = APIClient()
+        owner_a_client.force_authenticate(user=self.owner_a_user)
+        idor_res = owner_a_client.post(
+            "/api/owners/captains/",
+            {
+                "full_name": "Nahkoda Spoof",
+                "license_number": "LIC-SPOOF-99",
+                "owner": self.owner_b.id,
+            },
+            format="json",
+        )
+        self.assertEqual(idor_res.status_code, status.HTTP_403_FORBIDDEN)
+
+        admin_user = CustomUser.objects.create_user(
+            username="ship_admin_csv_guard",
+            password="Password123!",
+            role="admin",
+            is_staff=True,
+        )
+        admin_client = APIClient()
+        admin_client.force_authenticate(user=admin_user)
+        wipe_res = admin_client.post(
+            "/api/ships/ships/import_ships/",
+            {
+                "csv_data": "name,registration_number\nKM Safe,REG-SAFE-01\n",
+                "clear_existing": True,
+            },
+            format="json",
+        )
+        self.assertEqual(wipe_res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(Ship.objects.filter(id=self.ship_a.id).exists())

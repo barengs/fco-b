@@ -1,10 +1,5 @@
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
-from rest_framework.authtoken.models import Token
-from owners.models import Owner, Captain
-from ships.models import Ship
-from admin_module.models import AdminProfile
-from django.core.exceptions import ObjectDoesNotExist
 
 User = get_user_model()
 
@@ -59,103 +54,6 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
             )
 
         return attrs
-    
-    def create(self, validated_data):
-        # Remove password_confirm as it's not needed for user creation
-        validated_data.pop('password_confirm')
-        
-        # Extract profile data
-        full_name = validated_data.pop('full_name', '')
-        contact_info = validated_data.pop('contact_info', '')
-        address = validated_data.pop('address', '')
-        phone = validated_data.pop('phone', '')
-        ship_code = validated_data.pop('ship_code', None)
-        owner_type = validated_data.pop('owner_type', 'individual')
-        
-        # Set default role if not provided
-        if 'role' not in validated_data or not validated_data['role']:
-            validated_data['role'] = 'owner'
-
-        # Double-check role is allowed (safety measure)
-        role = validated_data.get('role', 'owner')
-        if role not in ['owner', 'captain']:
-            raise serializers.ValidationError(f"Peran '{role}' tidak tersedia untuk pendaftaran mandiri.")
-
-        # Create user with hashed password
-        user = User.objects.create_user(**validated_data)
-
-        # Create related profile based on role
-        if role == 'owner':
-            # Create owner profile
-            owner = Owner._default_manager.create(  # type: ignore
-                full_name=full_name or validated_data.get('username', ''),
-                owner_type=owner_type,  # Default to individual
-                contact_info=contact_info,
-                email=validated_data.get('email', ''),
-                phone=phone,
-                address=address
-            )
-            user.owner = owner
-            user.save()
-            
-            # If ship code is provided, update the ship with this owner
-            if ship_code:
-                try:
-                    ship = Ship._default_manager.get(registration_number=ship_code)  # type: ignore
-                    ship.owner = owner
-                    ship.save()
-                except Ship._default_manager.model.DoesNotExist:
-                    # Log the error but don't fail registration
-                    pass
-                    
-        elif role == 'captain':
-            # Cari kapal dan pemilik resmi jika ship_code diberikan
-            owner = None
-            ship = None
-            if ship_code:
-                try:
-                    ship = Ship._default_manager.get(registration_number=ship_code)  # type: ignore
-                    if ship and ship.owner:
-                        owner = ship.owner
-                except Exception:
-                    pass
-
-            # Jika kapal tidak memiliki pemilik, gunakan pemilik resmi yang sudah ada di sistem
-            if not owner:
-                owner = Owner._default_manager.exclude(full_name__startswith='Owner of ').first()  # type: ignore
-
-            # Jika belum ada pemilik sama sekali di database, buat profil pemilik default
-            if not owner:
-                owner = Owner._default_manager.create(  # type: ignore
-                    full_name=full_name or validated_data.get('username', ''),
-                    owner_type='individual',
-                    contact_info=contact_info,
-                    email=validated_data.get('email', ''),
-                    phone=phone,
-                    address=address
-                )
-
-            # Create captain profile
-            captain = Captain._default_manager.create(  # type: ignore
-                full_name=full_name or validated_data.get('username', ''),
-                license_number=f"LIC{user.id}",  # Placeholder license number
-                owner=owner,
-                user=user,
-                contact_info=contact_info,
-                email=validated_data.get('email', ''),
-                phone=phone,
-                address=address
-            )
-            user.captain = captain
-            user.save()
-            
-            # If ship is found, update the ship with this captain
-            if ship:
-                ship.captain = captain
-                ship.save()
-
-
-        return user
 
 
 class AuthTokenSerializer(serializers.Serializer):

@@ -5,7 +5,9 @@ Handles OTP generation, verification, password reset confirmation, and password 
 
 import secrets
 from typing import Any, Callable, Dict, Optional, Tuple
+from django.conf import settings
 from django.core.cache import cache
+from django.core.mail import send_mail
 
 
 class PasswordResetService:
@@ -36,6 +38,19 @@ class PasswordResetService:
         cache.set(f"pwd_reset_otp_{user.pk}", otp_code, timeout=900)
 
         email = user.email or ''
+        if email:
+            send_mail(
+                subject='[FishPro] Kode OTP Reset Kata Sandi',
+                message=(
+                    f'Halo {user.username},\n\n'
+                    f'Kode OTP verifikasi reset kata sandi Anda adalah: {otp_code}\n'
+                    'Kode ini berlaku selama 15 menit. Abaikan email ini jika Anda tidak meminta reset kata sandi.\n'
+                ),
+                from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'FishPro <noreply@fishpro.id>'),
+                recipient_list=[email],
+                fail_silently=True,
+            )
+
         if '@' in email:
             parts = email.split('@')
             name_part = parts[0]

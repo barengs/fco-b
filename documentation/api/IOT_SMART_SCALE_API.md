@@ -174,11 +174,10 @@ Admin dapat mengelola daftar timbangan yang terdaftar di pelabuhan:
 
 ---
 
-## 4. Pengujian Simulasi IoT
+## 4. Pengujian Terintegrasi IoT
 
-Anda dapat menguji alur pengiriman data timbangan pintar dengan menjalankan skrip simulasi yang sudah disediakan:
+Anda dapat menguji alur timbangan pintar, autentikasi token perangkat (`X-Device-Token`), penolakan kuota, dan WebSocket melalui test suite Django:
 
 ```bash
-python3 test_iot_scale.py
+DEBUG=True USE_SQLITE=True USE_REDIS=False python manage.py test iot_scales
 ```
-Skrip ini akan menyimulasikan pembacaan sensor timbangan dan mencetak respon backend secara langsung.

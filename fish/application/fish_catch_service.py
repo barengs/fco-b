@@ -11,6 +11,7 @@ from typing import List, Optional
 
 from django.apps import apps
 from django.core.exceptions import ValidationError
+from django.db import transaction
 
 from ..domain.fish_domain import FishDomainService
 
@@ -177,9 +178,6 @@ class FishApplicationService:
         """Import individual fish catches from CSV string or file content."""
         FishSpecies = self._get_model('fish', 'FishSpecies')
 
-        if clear_existing:
-            self.model.objects.all().delete()
-
         try:
             if hasattr(csv_data, 'read'):
                 csv_string = csv_data.read().decode('utf-8')
@@ -189,69 +187,77 @@ class FishApplicationService:
                 csv_string = str(csv_data)
 
             reader = csv.DictReader(StringIO(csv_string))
+            if not reader.fieldnames or 'nama_jenis' not in reader.fieldnames:
+                return {'error': 'Format CSV sampel ikan harus menyertakan kolom header "nama_jenis".'}
+
+            rows = list(reader)
             created_count = 0
             updated_count = 0
             error_count = 0
             error_details = []
 
-            for row_num, row in enumerate(reader, start=1):
-                try:
-                    species_name = row.get('nama_jenis', '').strip()
-                    name = row.get('nama_ikan', '').strip() or None
-                    weight = row.get('berat_kg', '').strip()
-                    notes = row.get('catatan', '').strip() or None
+            with transaction.atomic():
+                if clear_existing:
+                    self.model.objects.all().delete()
 
-                    if not species_name:
-                        error_details.append(
-                            f'Baris {row_num}: Nama jenis ikan wajib diisi.'
-                        )
-                        error_count += 1
-                        continue
-
+                for row_num, row in enumerate(rows, start=1):
                     try:
-                        species = FishSpecies.objects.get(name=species_name)
-                    except FishSpecies.DoesNotExist:
-                        error_details.append(
-                            f'Baris {row_num}: Jenis ikan "{species_name}" tidak ditemukan.'
-                        )
-                        error_count += 1
-                        continue
+                        species_name = row.get('nama_jenis', '').strip()
+                        name = row.get('nama_ikan', '').strip() or None
+                        weight = row.get('berat_kg', '').strip()
+                        notes = row.get('catatan', '').strip() or None
 
-                    weight_decimal = None
-                    if weight:
-                        try:
-                            weight_decimal = Decimal(weight)
-                        except (ValueError, InvalidOperation):
+                        if not species_name:
                             error_details.append(
-                                f'Baris {row_num}: Nilai berat "{weight}" tidak valid.'
+                                f'Baris {row_num}: Nama jenis ikan wajib diisi.'
                             )
                             error_count += 1
                             continue
 
-                    fish = self.model(
-                        species=species,
-                        name=name,
-                        weight=weight_decimal,
-                        notes=notes,
-                    )
-                    fish.full_clean()
-                    fish.save()
-                    created_count += 1
+                        try:
+                            species = FishSpecies.objects.get(name=species_name)
+                        except FishSpecies.DoesNotExist:
+                            error_details.append(
+                                f'Baris {row_num}: Jenis ikan "{species_name}" tidak ditemukan.'
+                            )
+                            error_count += 1
+                            continue
 
-                except ValidationError as ve:
-                    logger.warning(
-                        "Validasi sampel ikan baris %s gagal: %s", row_num, ve
-                    )
-                    error_details.append(
-                        f'Baris {row_num}: Data sampel ikan tidak valid.'
-                    )
-                    error_count += 1
-                except Exception:
-                    logger.exception("Gagal memproses sampel ikan baris %s", row_num)
-                    error_details.append(
-                        f'Baris {row_num}: Data baris gagal diproses.'
-                    )
-                    error_count += 1
+                        weight_decimal = None
+                        if weight:
+                            try:
+                                weight_decimal = Decimal(weight)
+                            except (ValueError, InvalidOperation):
+                                error_details.append(
+                                    f'Baris {row_num}: Nilai berat "{weight}" tidak valid.'
+                                )
+                                error_count += 1
+                                continue
+
+                        fish = self.model(
+                            species=species,
+                            name=name,
+                            weight=weight_decimal,
+                            notes=notes,
+                        )
+                        fish.full_clean()
+                        fish.save()
+                        created_count += 1
+
+                    except ValidationError as ve:
+                        logger.warning(
+                            "Validasi sampel ikan baris %s gagal: %s", row_num, ve
+                        )
+                        error_details.append(
+                            f'Baris {row_num}: Data sampel ikan tidak valid.'
+                        )
+                        error_count += 1
+                    except Exception:
+                        logger.exception("Gagal memproses sampel ikan baris %s", row_num)
+                        error_details.append(
+                            f'Baris {row_num}: Data baris gagal diproses.'
+                        )
+                        error_count += 1
 
             return {
                 'message': 'Data sampel ikan berhasil diimpor.',

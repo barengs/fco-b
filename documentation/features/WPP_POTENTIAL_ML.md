@@ -9,7 +9,7 @@ Dokumentasi teknis fitur **Prediksi Potensi Zona Penangkapan (WPP NRI)** berbasi
 | Lapisan | Lokasi File | Tanggung Jawab |
 | :--- | :--- | :--- |
 | **Infrastructure (ML Engine)** | `catches/infrastructure/wpp_potential_predictor.py` | Rekayasa fitur (*feature engineering*), pelatihan *dual* `RandomForestRegressor`, normalisasi skor komposit, penentuan musim puncak, dan *fallback* historis |
-| **Application (Service)** | `catches/application/wpp_potential_service.py` | Orkestrasi kueri data, pemanggilan prediktor (`get_rankings`, `get_forecast_summary`), dan penyusunan payload respons ringkas |
+| **Application (Service)** | `catches/application/wpp_potential_service.py` | Orkestrasi kueri data, pemanggilan prediktor (`get_rankings`, `get_forecast_summary`) dengan cache 120 detik berbasis state data, dan penyusunan payload respons ringkas |
 | **Presentation (View & URL)** | `catches/dashboard_views.py`, `catches/dashboard_urls.py` | Endpoint REST `GET /api/dashboard/wpp-potential/` (`name='dashboard-wpp-potential'`) |
 | **Unit Tests** | `catches/tests.py` | `WppPotentialPredictorTestCase` untuk skenario database kosong, *cold-start fallback*, dan model *Random Forest* multi-bulan |
 

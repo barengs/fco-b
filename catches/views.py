@@ -10,6 +10,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema, extend_schema_view
 
+from admin_module.presentation.permissions import is_privileged_operator
 from ships.models import Ship
 from .models import FishCatch, CatchDetail
 from .serializers import FishCatchSerializer, CatchDetailSerializer, FishCatchWithDetailsSerializer
@@ -24,15 +25,7 @@ from .presentation.views.pnbp_views import (
 
 
 def _is_privileged_catch_operator(user) -> bool:
-    return bool(
-        user
-        and user.is_authenticated
-        and (
-            getattr(user, 'role', '') in ('admin', 'superadmin', 'regulator')
-            or user.is_staff
-            or user.is_superuser
-        )
-    )
+    return is_privileged_operator(user)
 
 
 def _assert_catch_ship_allowed(user, *, ship=None, ship_registration=None) -> None:
@@ -115,7 +108,7 @@ class FishCatchViewSet(viewsets.ModelViewSet):
         user = self.request.user
         if not user or not user.is_authenticated:
             return qs.none()
-        if getattr(user, 'role', '') in ('admin', 'superadmin', 'regulator') or user.is_staff or user.is_superuser:
+        if is_privileged_operator(user):
             return qs
         user_owner = getattr(user, 'owner', None)
         if user_owner is not None:
@@ -182,7 +175,7 @@ class CatchDetailViewSet(viewsets.ModelViewSet):
         user = self.request.user
         if not user or not user.is_authenticated:
             return qs.none()
-        if getattr(user, 'role', '') in ('admin', 'superadmin', 'regulator') or user.is_staff or user.is_superuser:
+        if is_privileged_operator(user):
             return qs
         user_owner = getattr(user, 'owner', None)
         if user_owner is not None:
@@ -198,7 +191,13 @@ class CatchDetailViewSet(viewsets.ModelViewSet):
             self.request.user,
             ship=fish_catch.ship if fish_catch else None,
         )
-        serializer.save()
+        detail = serializer.save()
+        if detail.fish_catch_id:
+            try:
+                from blockchain.application.blockchain_service import BlockchainApplicationService
+                BlockchainApplicationService().record_catch_transaction(detail.fish_catch)
+            except Exception:
+                pass
 
     def perform_update(self, serializer):
         fish_catch = serializer.validated_data.get('fish_catch') or serializer.instance.fish_catch
@@ -250,7 +249,7 @@ class FishCatchWithDetailsViewSet(viewsets.ModelViewSet):
         user = self.request.user
         if not user or not user.is_authenticated:
             return qs.none()
-        if getattr(user, 'role', '') in ('admin', 'superadmin', 'regulator') or user.is_staff or user.is_superuser:
+        if is_privileged_operator(user):
             return qs
         user_owner = getattr(user, 'owner', None)
         if user_owner is not None:

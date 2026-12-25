@@ -27,8 +27,8 @@ For each fish catch report, the following data is recorded in the blockchain:
 ## How It Works
 
 1. **Genesis Block**: The blockchain starts with a genesis block that serves as the anchor
-2. **Automatic Recording**: When a [CatchDetail](file:///Users/ROFI/Develop/proyek/fco_project/catches/models.py#L23-L36) object is created, a Django signal automatically creates a blockchain transaction
-3. **Block Creation**: Each transaction is stored in a new block with proof-of-work mining
+2. **Automatic Recording**: `FishCatchWithDetailsSerializer.create`, `CatchDetailViewSet.perform_create`, and `SmartScaleApplicationService.save_catch_from_scale` invoke `BlockchainApplicationService.record_catch_transaction()` once per catch report (with duplicate-transaction guard; redundant `CatchDetail` `post_save` signal wiring has been removed)
+3. **Block Creation**: Each catch report is stored in a new block with proof-of-work mining
 4. **Hash Chain**: Each block contains the hash of the previous block, creating an immutable chain
 5. **Verification**: The system can verify the integrity of the entire blockchain
 
@@ -79,7 +79,7 @@ The blockchain implementation is simplified for demonstration purposes:
 - Persists normalized `microsecond=0` timestamps (`timezone.now()`) alongside block hashes so `verify_chain()` and `verify_blockchain()` stay deterministic after DB round-trips
 - Migration `0005_alter_blockchainblock_timestamp` switches `timestamp` from `auto_now_add=True` to `default=timezone.now` and reseals legacy blocks created under the earlier timestamp mismatch bug
 - Stores block data as JSON strings
-- Automatically triggered by Django signals and service hooks
+- Automatically triggered once per catch transaction via `BlockchainApplicationService.record_catch_transaction()`
 - Verification checks hash integrity and chain continuity (`verify_chain` / `verify_blockchain`)
 
 ## Security Considerations

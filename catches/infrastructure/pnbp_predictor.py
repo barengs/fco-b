@@ -17,6 +17,7 @@ from sklearn.preprocessing import MinMaxScaler
 from statsmodels.tsa.arima.model import ARIMA
 from platypus import NSGAIII, Problem, Real
 from django.apps import apps
+from ..domain.pnbp_rules import PnbpRules
 
 class PNBPRegressionPredictor:
     """Prediktor PNBP menggunakan Analisis Regresi Multivariat."""
@@ -210,9 +211,9 @@ class PNBPDataManager:
                         pnbp_val = None
 
                 if not pnbp_val or float(pnbp_val) <= 0:
-                    vol = float(detail.quantity or 0)
+                    vol_kg = float(PnbpRules.normalize_weight_kg(detail.quantity, detail.unit))
                     val = float(detail.value or 0)
-                    pnbp_val = round(val * 0.05 if val > 0 else vol * 18000.0 * 0.05, 2)
+                    pnbp_val = round(val * 0.05 if val > 0 else vol_kg * 18000.0 * 0.05, 2)
 
                 gt_val = 60.0
                 if hasattr(detail.fish_catch, 'ship') and detail.fish_catch.ship and detail.fish_catch.ship.gross_tonnage:
@@ -220,7 +221,7 @@ class PNBPDataManager:
 
                 historical_data.append({
                     'date': detail.fish_catch.catch_date.isoformat(),
-                    'total_volume': float(detail.quantity),
+                    'total_volume': float(PnbpRules.normalize_weight_kg(detail.quantity, detail.unit)),
                     'total_pnbp': float(pnbp_val),
                     'gt_kapal': gt_val
                 })

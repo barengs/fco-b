@@ -265,7 +265,6 @@ class AuthViewSet(viewsets.ViewSet):
                     'message': {'type': 'string'},
                     'identifier': {'type': 'string'},
                     'masked_email': {'type': 'string'},
-                    'otp_preview': {'type': 'string', 'description': 'Kode OTP untuk pengujian langsung'}
                 }
             },
             400: {'type': 'object', 'properties': {'error': {'type': 'string'}}}

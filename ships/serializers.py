@@ -1,6 +1,6 @@
 from rest_framework import serializers
+from django.utils import timezone
 from .models import Ship, Quota
-from datetime import datetime
 
 
 class QuotaInfoSerializer(serializers.Serializer):
@@ -35,7 +35,7 @@ class ShipSerializer(serializers.ModelSerializer):
 
     def get_current_year_quota(self, obj):
         """Ambil data kuota untuk tahun berjalan"""
-        current_year = datetime.now().year
+        current_year = timezone.localdate().year
         try:
             quota = obj.quotas.filter(year=current_year, is_active=True).first()
             if quota:
@@ -68,7 +68,7 @@ class ShipSerializer(serializers.ModelSerializer):
         )
 
         if year_built is not None:
-            max_year = datetime.now().year + 1
+            max_year = timezone.localdate().year + 1
             if year_built < 1900 or year_built > max_year:
                 raise serializers.ValidationError({
                     'year_built': f'Tahun pembuatan kapal harus berada antara 1900 dan {max_year}.'
@@ -116,7 +116,7 @@ class QuotaSerializer(serializers.ModelSerializer):
         )
 
         if year_built is not None:
-            max_year = datetime.now().year + 1
+            max_year = timezone.localdate().year + 1
             if year_built < 1900 or year_built > max_year:
                 raise serializers.ValidationError({
                     'year_built': f'Tahun pembuatan kapal harus berada antara 1900 dan {max_year}.'

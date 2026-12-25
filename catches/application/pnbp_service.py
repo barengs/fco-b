@@ -3,7 +3,9 @@ PNBP Prediction Application Service (Application Layer)
 Orchestrates PNBP prediction using multiple ML models.
 """
 
-from typing import Optional, Dict, Any, List
+from typing import Optional
+
+from django.core.cache import cache
 
 from ..infrastructure.pnbp_predictor import PNBPredictor
 
@@ -58,6 +60,17 @@ class PNBPredictionService:
         """
         Get unified chart data combining historical PNBP, predictions, and quota data.
         """
+        from ships.models import Quota
+        from ..models import CatchDetail
+
+        detail_count = CatchDetail.objects.count()
+        latest_detail = CatchDetail.objects.order_by('-id').values_list('id', flat=True).first() or 0
+        quota_count = Quota.objects.count()
+        cache_key = f"unified_chart_data:{detail_count}:{latest_detail}:{quota_count}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return cached
+
         predictor = self.predictor
 
         # 1. Get historical PNBP data
@@ -151,8 +164,10 @@ class PNBPredictionService:
             'summary_stats': summary_stats
         }
 
-        return {
+        result = {
             'status': 'success',
             'charts_data': charts_data,
             'message': 'Data grafik berhasil dimuat.'
         }
+        cache.set(cache_key, result, timeout=120)
+        return result

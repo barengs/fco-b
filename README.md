@@ -127,8 +127,8 @@ fco-b/
 │   └── urls.py                 # Rute: /api/notifications/
 │
 ├── catches/                    # Modul Laporan Tangkapan, Analitik PNBP & Potensi WPP
-│   ├── domain/                 # Aturan perhitungan PNBP & PNKP (PP 85/2021)
-│   ├── application/            # CatchApplicationService, PNBPredictionService, WppPotentialService
+│   ├── domain/                 # Aturan perhitungan PNBP, PNKP, & normalisasi bobot kg
+│   ├── application/            # CatchCsvImportService, PNBPredictionService, WppPotentialService, DashboardService
 │   ├── infrastructure/         # PNBPredictor (Regresi, MLP, NSGA-III, ARIMA) & WppPotentialPredictor (Dual RandomForest)
 │   ├── presentation/           # Permissions Anti-IDOR & PNBP Views
 │   ├── dashboard_views.py      # Agregasi Dashboard Admin, Regulator, Owner, Captain
@@ -185,10 +185,9 @@ fco-b/
 │   └── views.py                # Manajemen RBAC & registrasi regulator
 │
 ├── scripts/                    # Skrip Utilitas Standalone & Maintenance
+│   ├── benchmark_quota_models.py # Benchmark komparasi 3 model (STL+CatBoost, TCN, LSTM)
 │   ├── create_superadmin.py    # Pembuat akun superadmin otomatis
 │   ├── create_test_quotas.py   # Seeder kuota kapal tahun aktif
-│   ├── test_iot_scale.py       # Simulator pengirim data berat mikrokontroler
-│   ├── test_pnbp.py            # Tester kalkulasi prediksi PNBP
 │   └── verify_superadmin.py    # Verifikasi hak akses superadmin
 │
 ├── data/samples/               # Berkas Sampel Dataset & Template CSV
@@ -253,10 +252,10 @@ Menyediakan agregasi KPI dan analitik instan tanpa komputasi berulang di sisi fr
 * `POST /api/catches/fish-catches-with-details/` — Kirim satu tangkapan beserta detail multi-spesies sekaligus dalam satu transaksi atomik (tervalidasi kepemilikan/nahkoda kapal).
 * `GET /api/catches/fish-catches/download_template/` — Unduh template CSV impor tangkapan ikan.
 * `POST /api/catches/fish-catches/import_csv/` — Impor data tangkapan massal dari CSV dengan mode dry-run (khusus administrator/staf operasional berwenang).
-* `POST /api/catches/pnbp/predict/` — Jalankan pipeline prediksi PNBP masa depan (4 metode ensemble).
+* `POST /api/catches/pnbp/predict/` — Jalankan pipeline prediksi PNBP masa depan (4 metode ensemble; khusus `admin`/`superadmin`/`regulator`, di-throttle `20/minute`).
 * `GET /api/catches/pnbp/history/` — Ambil data time-series historis penerimaan PNBP dari database.
 * `GET /api/catches/pnbp/latest-predictions/` — Dapatkan hasil ramalan PNBP terbaru yang tersimpan.
-* `GET /api/catches/charts/unified/` — Endpoint grafik tunggal yang menyatukan data tren historis, proyeksi PNBP masa depan, dan perbandingan kuota kapal.
+* `GET /api/catches/charts/unified/` — Endpoint grafik tunggal yang menyatukan data tren historis, proyeksi PNBP masa depan, dan perbandingan kuota kapal (ter-cache 120 detik per pembaruan data).
 
 ### E. IoT Timbangan Cerdas & Live SSE Stream (`/api/iot/`)
 * `GET /api/iot/devices/` — CRUD manajemen perangkat timbangan pintar di pelabuhan.

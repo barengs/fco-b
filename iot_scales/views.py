@@ -27,20 +27,13 @@ from .serializers import (
 from .application.iot_device_service import SmartScaleApplicationService
 from .infrastructure.event_bus import ScaleEventBus, scale_event_bus
 from admin_module.menu_catalog import check_configured_role_menu_permission
+from admin_module.presentation.permissions import is_privileged_operator
 
 _scale_service = SmartScaleApplicationService()
 
 
 def _is_iot_operator(user) -> bool:
-    return bool(
-        user
-        and user.is_authenticated
-        and (
-            getattr(user, 'role', '') in ('admin', 'superadmin', 'regulator')
-            or user.is_staff
-            or user.is_superuser
-        )
-    )
+    return is_privileged_operator(user)
 
 
 class IsIoTOperatorOrAdmin(BasePermission):
@@ -370,15 +363,13 @@ def stream_scale_events(request):
                 }
                 yield f"data: {json.dumps(initial_payload)}\n\n"
 
-            # Listen for new events
-            while True:
+            # Bound idle SSE lifetimes (~60m max) so inactive tabs cannot pin worker threads forever
+            for _ in range(144):
                 try:
                     payload = event_queue.get(timeout=25.0)
                     yield f"data: {json.dumps(payload)}\n\n"
                 except queue.Empty:
-                    # Send heartbeat ping every 25 seconds to keep connection alive
-                    ping = {'event': 'ping', 'timestamp': timezone.now().isoformat()}
-                    yield f": keep-alive\n\n"
+                    yield ": keep-alive\n\n"
         finally:
             scale_event_bus.unsubscribe(event_queue)
 

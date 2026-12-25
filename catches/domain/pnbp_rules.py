@@ -17,6 +17,18 @@ class PnbpRules:
     DEFAULT_BASE_PRICE_PER_KG = Decimal('20000.0')  # Rp 20.000 / kg
 
     @staticmethod
+    def normalize_weight_kg(
+        quantity: Union[float, Decimal, int],
+        unit: Optional[str] = 'kg',
+    ) -> Decimal:
+        """Mengonversi berat tangkapan bersatuan ton/kg ke Decimal kilogram."""
+        qty = Decimal(str(quantity or 0))
+        unit_str = str(unit or 'kg').strip().lower()
+        if unit_str in ('ton', 'tons', 'tonnes', 't'):
+            return qty * Decimal('1000')
+        return qty
+
+    @staticmethod
     def determine_tariff_rate(
         gross_tonnage: Union[float, Decimal, int],
         threshold: Union[float, Decimal, int] = 60,

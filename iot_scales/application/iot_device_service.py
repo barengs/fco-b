@@ -203,10 +203,45 @@ class SmartScaleApplicationService:
         FishCatch = apps.get_model('catches', 'FishCatch')
         CatchDetail = apps.get_model('catches', 'CatchDetail')
         Quota = apps.get_model('ships', 'Quota')
+        from catches.domain.pnbp_rules import PnbpRules
 
         target_date = catch_date or timezone.now().date()
 
         with transaction.atomic():
+            reading = self.reading_model.objects.select_for_update().get(pk=reading.pk)
+            if reading.status == 'saved':
+                transaction.set_rollback(True)
+                return False, {'error': 'Data timbangan ini sudah disimpan.'}, 400
+
+            measured_weight = reading.weight
+            measured_weight_kg = PnbpRules.normalize_weight_kg(
+                reading.weight, reading.unit
+            ).quantize(Decimal('0.01'))
+
+            remaining_quota_val = None
+            quota_percentage_val = None
+            quota_warning = None
+            quota_obj = (
+                Quota.objects.select_for_update()
+                .filter(ship=ship, year=target_date.year, is_active=True)
+                .first()
+            )
+            if quota_obj:
+                if measured_weight_kg > quota_obj.remaining_quota:
+                    transaction.set_rollback(True)
+                    return False, {
+                        'error': f"Sisa kuota kapal '{ship.name}' ({quota_obj.remaining_quota:,.2f} kg) tidak mencukupi untuk hasil timbang ini ({measured_weight_kg:,.2f} kg)."
+                    }, 400
+                quota_obj.remaining_quota -= measured_weight_kg
+                quota_obj.save(update_fields=['remaining_quota'])
+                remaining_quota_val = float(quota_obj.remaining_quota)
+                if quota_obj.quota > 0:
+                    quota_percentage_val = round(float(quota_obj.remaining_quota / quota_obj.quota) * 100, 2)
+                    if quota_obj.remaining_quota <= 0:
+                        quota_warning = f"Kuota kapal '{ship.name}' tahun {target_date.year} sudah habis (tersisa 0 kg)."
+                    elif quota_percentage_val <= 15:
+                        quota_warning = f"Kuota kapal '{ship.name}' hampir habis (tersisa {quota_percentage_val:.1f}% / {remaining_quota_val:,.1f} kg)."
+
             fish_catch, _ = FishCatch.objects.get_or_create(
                 ship=ship,
                 catch_date=target_date,
@@ -217,28 +252,6 @@ class SmartScaleApplicationService:
                     'description': f"Ditimbang di pelabuhan via IoT ({reading.device_id})"
                 }
             )
-
-            # Gunakan bobot hasil timbang
-            measured_weight = reading.weight
-
-            remaining_quota_val = None
-            quota_percentage_val = None
-            quota_warning = None
-            quota_obj = Quota.objects.filter(ship=ship, year=target_date.year, is_active=True).first()
-            if quota_obj:
-                if measured_weight > quota_obj.remaining_quota:
-                    return False, {
-                        'error': f"Sisa kuota kapal '{ship.name}' ({quota_obj.remaining_quota:,.2f} kg) tidak mencukupi untuk hasil timbang ini ({measured_weight:,.2f} kg)."
-                    }, 400
-                quota_obj.remaining_quota -= measured_weight
-                quota_obj.save()
-                remaining_quota_val = float(quota_obj.remaining_quota)
-                if quota_obj.quota > 0:
-                    quota_percentage_val = round(float(quota_obj.remaining_quota / quota_obj.quota) * 100, 2)
-                    if quota_obj.remaining_quota <= 0:
-                        quota_warning = f"Kuota kapal '{ship.name}' tahun {target_date.year} sudah habis (tersisa 0 kg)."
-                    elif quota_percentage_val <= 15:
-                        quota_warning = f"Kuota kapal '{ship.name}' hampir habis (tersisa {quota_percentage_val:.1f}% / {remaining_quota_val:,.1f} kg)."
 
             notes_text = operator_notes or f"Hasil timbang resmi timbangan pelabuhan {reading.device_id}"
 

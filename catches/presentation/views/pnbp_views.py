@@ -5,13 +5,19 @@ API Views for forecasting and serving unified PNBP dashboard analytics.
 
 import logging
 from rest_framework import permissions, status
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 from drf_spectacular.utils import extend_schema
 
+from admin_module.presentation.permissions import is_privileged_operator
 from ...application.pnbp_service import PNBPredictionService
 
 logger = logging.getLogger(__name__)
+
+
+class PnbpPredictThrottle(UserRateThrottle):
+    scope = 'predict_quota'
 
 
 @extend_schema(
@@ -30,10 +36,16 @@ logger = logging.getLogger(__name__)
 )
 @api_view(['POST'])
 @permission_classes([permissions.IsAuthenticated])
+@throttle_classes([PnbpPredictThrottle])
 def predict_pnbp_future(request):
     """
     API endpoint untuk prediksi PNBP masa depan menggunakan 4 metode analisis.
     """
+    if not is_privileged_operator(request.user):
+        return Response(
+            {'error': 'Akses ditolak. Fitur ini khusus untuk administrator atau regulator.'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
     try:
         service = PNBPredictionService()
         use_db_data = request.data.get('use_database_data', True)

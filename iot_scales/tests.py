@@ -83,3 +83,86 @@ class SmartScaleSecurityTests(TestCase):
             HTTP_X_DEVICE_TOKEN=self.scale.api_key
         )
         self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+
+    def test_save_catch_ton_unit_quota_check_atomic_and_prevents_replay(self):
+        from decimal import Decimal
+        from django.utils import timezone
+        from rest_framework import status
+        from rest_framework.test import APIClient
+        from blockchain.models import FishCatchTransaction
+        from catches.models import FishCatch
+        from fish.models import FishSpecies
+        from iot_scales.models import ScaleReading
+        from owners.models import CustomUser, Owner
+        from ships.models import Quota, Ship
+
+        owner = Owner.objects.create(full_name="Pemilik IoT", owner_type="individual")
+        ship = Ship.objects.create(name="KM IoT", registration_number="REG-IOT-TON-01", owner=owner)
+        quota = Quota.objects.create(
+            ship=ship,
+            year=timezone.localdate().year,
+            quota=Decimal("3000.00"),
+            remaining_quota=Decimal("1500.00"),
+        )
+        species = FishSpecies.objects.create(name="Tongkol IoT")
+        reading = ScaleReading.objects.create(
+            scale=self.scale,
+            device_id=self.scale.device_id,
+            weight=Decimal("2.00"),
+            unit="ton",
+        )
+        admin_user = CustomUser.objects.create_user(
+            username="iot_admin_tester",
+            password="Password123!",
+            role="admin",
+            is_staff=True,
+        )
+        admin_client = APIClient()
+        admin_client.force_authenticate(user=admin_user)
+
+        before_catches = FishCatch.objects.count()
+        fail_res = admin_client.post(
+            "/api/iot/save-catch/",
+            {
+                "reading_id": str(reading.id),
+                "ship_registration_number": ship.registration_number,
+                "fish_species_id": species.id,
+            },
+            format="json",
+        )
+        self.assertEqual(fail_res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(FishCatch.objects.count(), before_catches)
+        reading.refresh_from_db()
+        quota.refresh_from_db()
+        self.assertEqual(reading.status, "pending")
+        self.assertEqual(quota.remaining_quota, Decimal("1500.00"))
+
+        quota.remaining_quota = Decimal("3000.00")
+        quota.save(update_fields=["remaining_quota"])
+
+        ok_res = admin_client.post(
+            "/api/iot/save-catch/",
+            {
+                "reading_id": str(reading.id),
+                "ship_registration_number": ship.registration_number,
+                "fish_species_id": species.id,
+            },
+            format="json",
+        )
+        self.assertIn(ok_res.status_code, (status.HTTP_200_OK, status.HTTP_201_CREATED))
+        reading.refresh_from_db()
+        quota.refresh_from_db()
+        self.assertEqual(reading.status, "saved")
+        self.assertEqual(quota.remaining_quota, Decimal("1000.00"))
+        self.assertEqual(FishCatchTransaction.objects.filter(fish_catch_id=reading.fish_catch_id).count(), 1)
+
+        replay_res = admin_client.post(
+            "/api/iot/save-catch/",
+            {
+                "reading_id": str(reading.id),
+                "ship_registration_number": ship.registration_number,
+                "fish_species_id": species.id,
+            },
+            format="json",
+        )
+        self.assertEqual(replay_res.status_code, status.HTTP_400_BAD_REQUEST)

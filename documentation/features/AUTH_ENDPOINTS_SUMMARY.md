@@ -79,9 +79,8 @@ A new `RegistrationViewSet` was created in [views.py](file:///Users/ROFI/Develop
 
 A new serializer was added in [serializers.py](file:///Users/ROFI/Develop/proyek/fco_project/owners/serializers.py) that:
 
-- Validates that the password and password confirmation match
-- Creates a new user with properly hashed password
-- Excludes the password_confirm field from the user model
+- Validates that the password and password confirmation match and role is `owner` or `captain` (actual user & profile creation runs inside `AuthApplicationService.register()` and `AuthProfileService`)
+- Password reset OTP requests (`POST /api/auth/reset-password/request/`) deliver the 6-digit OTP email via Django `send_mail` when the account has an email address
 
 ### URL Configuration
 

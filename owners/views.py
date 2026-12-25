@@ -19,18 +19,11 @@ from .application.account_status_service import (
     set_linked_account_status,
 )
 from admin_module.menu_catalog import check_configured_role_menu_permission
+from admin_module.presentation.permissions import is_privileged_operator
 
 
 def _is_privileged(user) -> bool:
-    return bool(
-        user
-        and user.is_authenticated
-        and (
-            getattr(user, 'role', '') in ('admin', 'superadmin', 'regulator')
-            or user.is_staff
-            or user.is_superuser
-        )
-    )
+    return is_privileged_operator(user)
 
 
 class IsOwnerOrAdmin(permissions.BasePermission):
@@ -271,3 +264,40 @@ class CaptainViewSet(AccountManagedViewSetMixin, viewsets.ModelViewSet):
         if user_captain is not None:
             return qs.filter(id=user_captain.id)
         return qs.filter(user=user)
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        if _is_privileged(user):
+            serializer.save()
+            return
+        user_owner = getattr(user, 'owner', None)
+        if user_owner is None:
+            raise PermissionDenied(
+                'Hanya pemilik kapal terdaftar atau administrator yang dapat menambahkan profil nahkoda.'
+            )
+        requested_owner = serializer.validated_data.get('owner')
+        if requested_owner is not None and requested_owner.id != user_owner.id:
+            raise PermissionDenied(
+                'Anda hanya dapat mendaftarkan nahkoda ke armada milik Anda sendiri.'
+            )
+        serializer.save(owner=user_owner)
+
+    def perform_update(self, serializer):
+        user = self.request.user
+        if _is_privileged(user):
+            serializer.save()
+            return
+        user_owner = getattr(user, 'owner', None)
+        requested_owner = serializer.validated_data.get('owner')
+        if user_owner is not None:
+            if requested_owner is not None and requested_owner.id != user_owner.id:
+                raise PermissionDenied(
+                    'Anda tidak dapat memindahkan nahkoda ke pemilik kapal lain.'
+                )
+            serializer.save(owner=user_owner)
+            return
+        if requested_owner is not None and requested_owner.id != serializer.instance.owner_id:
+            raise PermissionDenied(
+                'Nahkoda tidak dapat mengubah kepemilikan armadanya.'
+            )
+        serializer.save()

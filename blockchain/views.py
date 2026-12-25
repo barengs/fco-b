@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from rest_framework import status
 from drf_spectacular.utils import extend_schema
 
+from admin_module.presentation.permissions import is_privileged_operator
 from .application.blockchain_service import BlockchainApplicationService
 from .serializers import FishCatchTransactionSerializer, BlockchainBlockSerializer
 
@@ -18,15 +19,7 @@ logger = logging.getLogger(__name__)
 
 
 def _is_privileged_chain_viewer(user) -> bool:
-    return bool(
-        user
-        and user.is_authenticated
-        and (
-            getattr(user, 'role', '') in ('admin', 'superadmin', 'regulator')
-            or user.is_staff
-            or user.is_superuser
-        )
-    )
+    return is_privileged_operator(user)
 
 
 @extend_schema(

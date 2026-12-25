@@ -24,15 +24,13 @@ fco-b/
 │   ├── SUPER_ADMIN_GUIDE.md
 │   ├── LSTM_EPOCH_CHANGES.md
 │   └── ...
-├── scripts/                    # Script pemeliharaan & pengujian standalone
+├── scripts/                    # Script pemeliharaan & benchmark standalone
 │   ├── activate_superuser.py
+│   ├── benchmark_quota_models.py
 │   ├── check_superuser.py
 │   ├── create_superadmin.py
 │   ├── create_test_quotas.py
 │   ├── verify_superadmin.py
-│   ├── test_iot_scale.py
-│   ├── test_pnbp.py
-│   ├── fco2.py
 │   └── fix_db.sh
 ├── manage.py                   # Django CLI entry point
 ├── Dockerfile                  # Containerization
