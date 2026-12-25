@@ -2,24 +2,25 @@
 
 ## Overview
 
-The Quota Prediction API provides intelligent fishing quota recommendations for ships based on their historical catch reports. It uses a sequential approach with two advanced algorithms:
+The Quota Prediction API provides intelligent fishing quota recommendations for ships based on their historical catch reports. It uses a selectable two-stage pipeline pairing a forecasting model with NSGA-III multi-objective optimization:
 
-1. **LSTM (Long Short-Term Memory)**: A neural network architecture that analyzes historical catch trends to predict initial quotas
-2. **NSGA-III (Non-dominated Sorting Genetic Algorithm III)**: A multi-objective optimization algorithm that optimizes the LSTM predictions based on sustainability and environmental factors
+1. **Stage 1 — Forecasting Models (`model_type`)**:
+   - `stl_catboost` *(default)*: **STL Decomposition + CatBoost** (Machine Learning)
+   - `tcn`: **Temporal Convolutional Network** (Deep Learning)
+   - `lstm`: **LSTM** (existing baseline neural predictor)
+   - `compare`: runs all three models together and reports temporal holdout evaluation metrics (`rmse`, `mae`, `mape_pct`, `training_time_s`) plus `best_model`
+2. **Stage 2 — NSGA-III (Non-dominated Sorting Genetic Algorithm III)**: Optimizes predicted monthly quotas based on catch productivity, sustainability, quota fidelity, and social equity.
 
 ## Sequential Process
 
-The quota prediction works in a sequential manner:
-
-1. **LSTM Prediction**: LSTM analyzes historical data and generates initial quota predictions
-2. **NSGA-III Optimization**: NSGA-III takes the LSTM predictions and optimizes them based on multiple objectives:
-   - Maximize potential catch (productivity)
-   - Minimize environmental impact
-   - Ensure long-term sustainability
+1. **Forecasting Stage**: Selected model (`stl_catboost`, `tcn`, or `lstm`, or all three in `compare` mode) normalizes historical catches (`ton -> kg`), fills continuous calendar months, handles cold-start vessels (`< 7` historical months), and forecasts `6–12` months ahead.
+2. **Optimization Stage (NSGA-III)**: Evaluates multi-objective Pareto solutions around the forecast and returns monthly optimized quotas (`nsga_optimized`), `recommended_quota`, and `recommended_monthly_quota`.
 
 ## Endpoint
 
 **POST** `/api/ships/predict-quota/`
+
+> Rate-limited by `PredictQuotaThrottle` (`scope = 'predict_quota'`, `20/minute`).
 
 ## Authentication & Access Scope
 
@@ -36,44 +37,82 @@ Authorization: Token <your_token>
 
 ```json
 {
-  "ship_registration_number": "string",
-  "prediction_months": "integer (optional, default: 12)",
-  "algorithm": "string (optional, choices: 'lstm', 'nsga3', 'both', default: 'both')"
+  "ship_registration_number": "REG-1234",
+  "prediction_months": 12,
+  "epoch_level": 5,
+  "model_type": "stl_catboost"
 }
 ```
 
 ### Parameters
 
-| Parameter                | Type    | Required | Description                                                    |
-| ------------------------ | ------- | -------- | -------------------------------------------------------------- |
-| ship_registration_number | string  | Yes      | The registration number of the ship to predict quotas for      |
-| prediction_months        | integer | No       | Number of months to predict (default: 12)                      |
-| algorithm                | string  | No       | Algorithm to use: 'lstm', 'nsga3', or 'both' (default: 'both') |
+| Parameter | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `ship_registration_number` | string | Yes | Registration number of the ship to predict quotas for |
+| `prediction_months` | integer | No | Forecast horizon in months (`6`–`12`, default `12`) |
+| `epoch_level` | integer | No | Training effort/iteration level (`1`–`5`, default `5`) |
+| `model_type` | string | No | Forecasting model: `'stl_catboost'` (default), `'tcn'`, `'lstm'`, or `'compare'` |
 
 ## Response
+
+Returns `QuotaPredictionResponseSerializer` fields:
 
 ```json
 {
   "ship_registration_number": "string",
   "ship_name": "string",
-  "prediction_period": "string",
-  "lstm_predictions": [
+  "model_type": "stl_catboost | tcn | lstm | compare",
+  "model_label": "string",
+  "best_model": "string (present in compare mode)",
+  "epoch_level": "integer (1-5)",
+  "epoch_used": "integer",
+  "confidence": "float",
+  "is_cold_start": "boolean",
+  "historical_months_count": "integer",
+  "predictions": [{ "date": "YYYY-MM-DD", "predicted_value": "float" }],
+  "lstm_predictions": [{ "date": "YYYY-MM-DD", "predicted_value": "float" }],
+  "nsga_optimized": [{ "date": "YYYY-MM-DD", "optimized_value": "float" }],
+  "predicted_total_quota": "float",
+  "recommended_quota": "float",
+  "recommended_monthly_quota": "float",
+  "training_time": "string",
+  "evaluation_metrics": {
+    "rmse": "float",
+    "mae": "float",
+    "mape_pct": "float",
+    "eval_horizon": "integer",
+    "evaluation_mode": "string",
+    "training_time_s": "float",
+    "nsga_fitness": "float",
+    "nsga_delta_pct": "float"
+  },
+  "comparison_results": [
     {
-      "date": "YYYY-MM-DD",
-      "predicted_quota": "float",
-      "confidence_interval": ["float", "float"]
+      "model": "stl_catboost | tcn | lstm",
+      "model_label": "string",
+      "family": "string",
+      "epoch_used": "integer",
+      "confidence": "float",
+      "training_time": "string",
+      "training_time_s": "float",
+      "rmse": "float",
+      "mae": "float",
+      "mape_pct": "float",
+      "eval_horizon": "integer",
+      "evaluation_mode": "string",
+      "predicted_total_quota": "float",
+      "recommended_quota": "float",
+      "recommended_monthly_quota": "float",
+      "nsga_delta_pct": "float",
+      "nsga_fitness": "float",
+      "predictions": [{ "date": "YYYY-MM-DD", "predicted_value": "float" }],
+      "nsga_optimized": [{ "date": "YYYY-MM-DD", "optimized_value": "float" }]
     }
-  ],
-  "nsga3_predictions": [
-    {
-      "date": "YYYY-MM-DD",
-      "predicted_quota": "float",
-      "fitness_score": "float"
-    }
-  ],
-  "recommendation": "string"
+  ]
 }
 ```
+
+> `lstm_predictions` mirrors `predictions` for backward compatibility.
 
 ## Example Request
 
@@ -83,9 +122,10 @@ curl -X POST \
   -H 'Authorization: Token your_auth_token' \
   -H 'Content-Type: application/json' \
   -d '{
-    "ship_registration_number": "KM-2023-001",
-    "prediction_months": 6,
-    "algorithm": "both"
+    "ship_registration_number": "REG-1234",
+    "prediction_months": 12,
+    "epoch_level": 5,
+    "model_type": "compare"
   }'
 ```
 
@@ -93,34 +133,38 @@ curl -X POST \
 
 ```json
 {
-  "ship_registration_number": "KM-2023-001",
-  "ship_name": "Nusantara Jaya",
-  "prediction_period": "6 bulan ke depan",
+  "ship_registration_number": "REG-1234",
+  "ship_name": "KM Samudera Jaya",
+  "model_type": "stl_catboost",
+  "model_label": "STL + CatBoost",
+  "epoch_level": 5,
+  "epoch_used": 300,
+  "confidence": 0.92,
+  "is_cold_start": false,
+  "historical_months_count": 24,
+  "predictions": [
+    { "date": "2027-01-01", "predicted_value": 1359.0 }
+  ],
   "lstm_predictions": [
-    {
-      "date": "2023-06-01",
-      "predicted_quota": 1250.5,
-      "confidence_interval": [1100.0, 1400.0]
-    },
-    {
-      "date": "2023-07-01",
-      "predicted_quota": 1275.0,
-      "confidence_interval": [1120.0, 1430.0]
-    }
+    { "date": "2027-01-01", "predicted_value": 1359.0 }
   ],
-  "nsga3_predictions": [
-    {
-      "date": "2023-06-01",
-      "predicted_quota": 1180.0,
-      "fitness_score": 0.85
-    },
-    {
-      "date": "2023-07-01",
-      "predicted_quota": 1195.0,
-      "fitness_score": 0.83
-    }
+  "nsga_optimized": [
+    { "date": "2027-01-01", "optimized_value": 2436.0 }
   ],
-  "recommendation": "Berdasarkan analisis gabungan LSTM dan NSGA-III, kuota bulanan yang direkomendasikan adalah 1187.5 kg. Prediksi awal LSTM adalah 1262.75 kg, yang kemudian dioptimasi oleh algoritma NSGA-III menjadi 1187.5 kg berdasarkan faktor keberlanjutan, dampak lingkungan, dan tren historis."
+  "predicted_total_quota": 20349.0,
+  "recommended_quota": 23711.0,
+  "recommended_monthly_quota": 1975.9,
+  "training_time": "0.08s",
+  "evaluation_metrics": {
+    "rmse": 55.03,
+    "mae": 52.55,
+    "mape_pct": 2.87,
+    "eval_horizon": 4,
+    "evaluation_mode": "temporal_holdout",
+    "training_time_s": 0.08,
+    "nsga_fitness": 0.724,
+    "nsga_delta_pct": 16.52
+  }
 }
 ```
 
@@ -147,46 +191,27 @@ curl -X POST \
 
 ## Algorithm Details
 
-### LSTM (Long Short-Term Memory)
+### Forecasting Models (Stage 1)
 
-LSTM is a type of recurrent neural network capable of learning order dependence in sequence prediction problems. For quota prediction:
+- **STL + CatBoost (`stl_catboost`)**: Decomposes catch series into trend, seasonal, and residual components via `statsmodels` STL, then trains gradient-boosted trees with `catboost`.
+- **TCN (`tcn`)**: Dilated causal 1D convolutional neural network (`torch`) capturing multi-scale temporal lags.
+- **LSTM Baseline (`lstm`)**: Existing sequential neural baseline preserved for research comparison (`compare` runs all three on identical temporal holdout splits).
 
-1. **Data Preparation**: Historical monthly catch data is normalized and prepared as sequences
-2. **Training**: The model learns patterns and trends from historical data
-3. **Prediction**: Future quotas are predicted based on learned patterns
-4. **Confidence Intervals**: Statistical measures provide uncertainty bounds
+### NSGA-III (Stage 2 Optimization)
 
-### NSGA-III (Non-dominated Sorting Genetic Algorithm III)
-
-NSGA-III is a state-of-the-art multi-objective evolutionary algorithm that optimizes the LSTM predictions by balancing multiple conflicting objectives:
-
-1. **Objectives**:
-
-   - Maximize potential catch (productivity) based on LSTM predictions
-   - Minimize environmental impact
-   - Ensure long-term sustainability based on historical trends
-
-2. **Process**:
-
-   - Takes LSTM predictions as input
-   - Creates population variations around LSTM predictions
-   - Evaluates multiple objectives for each individual
-   - Non-dominated sorting to identify optimized solutions
-   - Selection, crossover, and mutation operations
-   - Convergence to optimally balanced quota values
-
-3. **Output**:
-   - Optimized quota recommendations that balance LSTM predictions with sustainability factors
-   - Fitness scores indicating solution quality
+Multi-objective evolutionary optimizer (`platypus-opt`) balancing catch productivity, sustainability, quota fidelity, and social equity around the selected Stage 1 forecast.
 
 ## Requirements
 
-The quota prediction module requires the following Python packages:
+- `numpy`
+- `pandas`
+- `scikit-learn`
+- `statsmodels`
+- `catboost`
+- `torch`
+- `platypus-opt`
 
-- numpy
-- pandas
-
-These are included in the requirements.txt file.
+These are included in `requirements.txt`.
 
 ## Implementation Details
 

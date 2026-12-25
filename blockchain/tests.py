@@ -5,8 +5,14 @@ Tests for the blockchain module
 from django.test import TestCase
 from django.contrib.auth import get_user_model
 from datetime import date
+from .application.blockchain_service import BlockchainApplicationService
 from .models import BlockchainBlock, FishCatchTransaction
-from .utils import create_genesis_block, add_block_to_chain, create_fish_catch_transaction
+from .utils import (
+    add_block_to_chain,
+    create_fish_catch_transaction,
+    create_genesis_block,
+    verify_blockchain,
+)
 
 # Import other models in setUp to handle import errors
 
@@ -110,3 +116,22 @@ class BlockchainTestCase(TestCase):
         
         # Check that a block was created
         self.assertTrue(BlockchainBlock.objects.filter(index=transaction.block.index).exists())
+
+        is_valid, _msg = verify_blockchain()
+        self.assertTrue(is_valid)
+        self.assertTrue(BlockchainApplicationService().verify_chain()['valid'])
+
+    def test_verify_chain_remains_valid_after_service_add_block(self):
+        """Ensure BlockchainApplicationService blocks persist exact hashed timestamp"""
+        service = BlockchainApplicationService()
+        res_genesis = service.add_block('genesis payload')
+        self.assertTrue(res_genesis['success'])
+        res_first = service.add_block('catch payload #1')
+        self.assertTrue(res_first['success'])
+
+        status_data = service.get_status()
+        self.assertTrue(status_data['valid'], status_data['message'])
+        self.assertEqual(status_data['block_count'], 2)
+
+        is_valid, msg = verify_blockchain()
+        self.assertTrue(is_valid, msg)

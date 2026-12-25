@@ -6,7 +6,7 @@ Orchestrates blockchain operations.
 import logging
 from typing import Optional, List, Dict, Any
 from django.apps import apps
-from datetime import datetime
+from django.utils import timezone
 
 from ..domain.blockchain_domain import BlockDomain, BlockchainDomainService
 
@@ -87,8 +87,8 @@ class BlockchainApplicationService:
                 index = 0
                 previous_hash = '0'
 
-            import time
-            timestamp = datetime.now().timestamp()
+            block_ts = timezone.now().replace(microsecond=0)
+            timestamp = block_ts.timestamp()
 
             nonce = 0
             while True:
@@ -106,6 +106,7 @@ class BlockchainApplicationService:
 
             block = self.model.objects.create(
                 index=index,
+                timestamp=block_ts,
                 data=data,
                 previous_hash=previous_hash,
                 hash=hash_value,

@@ -476,5 +476,12 @@ def sync_live_alerts_for_user(user: CustomUser) -> None:
                         dedupe_within_hours=24,
                         metadata={"block_count": block_count},
                     )
+                elif status_data and status_data.get("valid") is True:
+                    Notification.objects.filter(
+                        recipient=user,
+                        category="blockchain",
+                        dedupe_key__startswith="blockchain-invalid-",
+                        is_dismissed=False,
+                    ).update(is_dismissed=True, is_read=True, read_at=timezone.now())
             except Exception:
                 pass

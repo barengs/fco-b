@@ -4,11 +4,13 @@ Blockchain models for recording fish catch reports
 
 from django.db import models
 from django.core.validators import MinValueValidator
+from django.utils import timezone
 
 class BlockchainBlock(models.Model):
     """Model representing a block in the blockchain"""
     index = models.AutoField(primary_key=True)
-    timestamp = models.DateTimeField(auto_now_add=True)
+    # Default explicitly (not auto_now_add) so mined hashes keep exact hashed timestamp
+    timestamp = models.DateTimeField(default=timezone.now)
     data = models.TextField()
     previous_hash = models.CharField(max_length=64)
     hash = models.CharField(max_length=64, unique=True)

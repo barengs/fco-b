@@ -260,3 +260,28 @@ class NotificationSystemTests(TestCase):
         self.assertTrue(n2.is_dismissed)
         self.assertTrue(n3.is_dismissed)
         self.assertFalse(other_user_notif.is_dismissed)
+
+    def test_valid_blockchain_auto_dismisses_stale_invalid_alert(self):
+        from blockchain.application.blockchain_service import BlockchainApplicationService
+
+        stale = Notification.objects.create(
+            recipient=self.superadmin_user,
+            title="Data blockchain perlu dicek",
+            message="Ditemukan ketidaksesuaian pada rantai data blok. Perlu segera diperiksa.",
+            category="blockchain",
+            severity="critical",
+            dedupe_key="blockchain-invalid-2",
+        )
+        service = BlockchainApplicationService()
+        service.add_block("genesis")
+        service.add_block("valid #1")
+
+        admin_client = APIClient()
+        admin_client.force_authenticate(user=self.superadmin_user)
+        res = admin_client.get("/api/notifications/")
+        self.assertEqual(res.status_code, 200)
+        stale.refresh_from_db()
+        self.assertTrue(stale.is_dismissed)
+        self.assertFalse(
+            any(item["id"] == stale.id for item in res.data["results"])
+        )

@@ -4,9 +4,9 @@ Utility functions for blockchain operations
 
 import hashlib
 import json
-import time
 from datetime import datetime
 from django.db import transaction
+from django.utils import timezone
 from .models import BlockchainBlock, FishCatchTransaction
 from ships.models import Quota
 
@@ -22,10 +22,12 @@ def create_genesis_block():
         return BlockchainBlock.objects.first()
     
     genesis_data = "Genesis Block - FCO Blockchain System"
-    genesis_hash = calculate_hash(0, "0", time.time(), genesis_data)
-    
+    block_ts = timezone.now().replace(microsecond=0)
+    genesis_hash = calculate_hash(0, "0", block_ts.timestamp(), genesis_data)
+
     genesis_block = BlockchainBlock.objects.create(
         index=0,
+        timestamp=block_ts,
         data=genesis_data,
         previous_hash="0",
         hash=genesis_hash,
@@ -46,18 +48,19 @@ def mine_block(block_data, difficulty=2):
     
     index = latest_block.index + 1
     previous_hash = latest_block.hash
-    timestamp = time.time()
-    
+    block_ts = timezone.now().replace(microsecond=0)
+    timestamp = block_ts.timestamp()
+
     nonce = 0
     prefix = '0' * difficulty
-    
+
     while True:
         hash_result = calculate_hash(index, previous_hash, timestamp, block_data, nonce)
         if hash_result.startswith(prefix):
             return {
                 'index': index,
                 'previous_hash': previous_hash,
-                'timestamp': timestamp,
+                'timestamp': block_ts,
                 'data': block_data,
                 'hash': hash_result,
                 'nonce': nonce
@@ -67,9 +70,10 @@ def mine_block(block_data, difficulty=2):
 def add_block_to_chain(block_data):
     """Add a new block to the blockchain"""
     mined_block = mine_block(block_data)
-    
+
     block = BlockchainBlock.objects.create(
         index=mined_block['index'],
+        timestamp=mined_block['timestamp'],
         data=mined_block['data'],
         previous_hash=mined_block['previous_hash'],
         hash=mined_block['hash'],

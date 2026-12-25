@@ -39,7 +39,7 @@ For each fish catch report, the following data is recorded in the blockchain:
 Represents a block in the blockchain:
 
 - `index`: Position in the blockchain
-- `timestamp`: When the block was created
+- `timestamp`: Block creation timestamp (`default=timezone.now`, truncated to whole seconds `microsecond=0` during hashing so stored DB timestamps match SHA-256 verification identically across SQLite/PostgreSQL)
 - `data`: The transaction data (JSON string)
 - `previous_hash`: Hash of the previous block
 - `hash`: Hash of this block
@@ -75,10 +75,12 @@ Represents a fish catch transaction recorded in the blockchain:
 
 The blockchain implementation is simplified for demonstration purposes:
 
-- Uses proof-of-work with a simple hash prefix requirement
+- Uses proof-of-work with a hash prefix requirement (`0000` in `BlockchainApplicationService.add_block`, `00` in `utils.mine_block`)
+- Persists normalized `microsecond=0` timestamps (`timezone.now()`) alongside block hashes so `verify_chain()` and `verify_blockchain()` stay deterministic after DB round-trips
+- Migration `0005_alter_blockchainblock_timestamp` switches `timestamp` from `auto_now_add=True` to `default=timezone.now` and reseals legacy blocks created under the earlier timestamp mismatch bug
 - Stores block data as JSON strings
-- Automatically triggered by Django signals
-- Verification checks hash integrity and chain continuity
+- Automatically triggered by Django signals and service hooks
+- Verification checks hash integrity and chain continuity (`verify_chain` / `verify_blockchain`)
 
 ## Security Considerations
 

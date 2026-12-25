@@ -243,7 +243,7 @@ Menyediakan agregasi KPI dan analitik instan tanpa komputasi berulang di sisi fr
 * `POST /api/ships/ships/import_ships/` — Impor massal data kapal via CSV (khusus administrator/staf operasional berizin `ships`, ditolak `403` untuk `owner`, `captain`, dan `regulator`).
 * `GET /api/ships/check-ship/?registration_number={no}` — Pemeriksaan cepat status validasi nomor registrasi kapal.
 * `GET /api/ships/ai-recommendations/` — Rekomendasi armada berkinerja terbaik berbasis evaluasi produktivitas historis (otomatis ter-scope per pemilik/nahkoda).
-* `POST /api/ships/predict-quota/` — Prediksi kuota bulanan kapal berbasis kombinasi model LSTM & NSGA-III (`owner`/`captain` hanya diizinkan mengakses kapal yang menjadi tanggung jawabnya).
+* `POST /api/ships/predict-quota/` — Prediksi kuota bulanan kapal (`6–12` bulan) dengan pilihan model `stl_catboost` (default), `tcn`, `lstm` baseline, atau `compare` (komparasi 3 model + metrik temporal holdout RMSE/MAE/MAPE) yang dioptimasi oleh NSGA-III (`PredictQuotaThrottle` `20/minute`, ter-scope per pemilik/nahkoda).
 * `POST /api/ships/regulator/manual-quota/` — Alokasi atau penyesuaian kuota manual tahunan oleh regulator.
 
 ### D. Laporan Tangkapan & Analitik PNBP (`/api/catches/`)
@@ -297,10 +297,13 @@ Menyediakan agregasi KPI dan analitik instan tanpa komputasi berulang di sisi fr
 
 FishPro Backend mengimplementasikan arsitektur AI hibrida dua tahap (**Dual-Stage AI Framework**) untuk menyelesaikan konflik klasik antara produktivitas ekonomi armada dan kelestarian ekologis perikanan:
 
-### Tahap 1: Prediksi Time-Series LSTM (*Predictive Stage*)
-* Dibangun secara native menggunakan komputasi matriks `numpy` di `ships/infrastructure/ml/lstm_network.py`.
-* Menerapkan normalisasi `MinMaxScaler`, sliding window observasi 6 bulan, dan autoregressive rollout 12 bulan ke depan.
-* Menangkap fluktuasi non-linear seperti siklus monsun maritim dan musim puncak penangkapan (*peak catch season*).
+### Tahap 1: Prediksi Time-Series Terpilih (*Predictive Stage*)
+* Mendukung 3 rumpun model peramalan di `ships/infrastructure/ml/` sebelum optimasi NSGA-III:
+  * **STL Decomposition + CatBoost (`stl_catboost`)**: Prediktor Machine Learning (`stl_catboost_predictor.py`).
+  * **Temporal Convolutional Network (`tcn`)**: Prediktor Deep Learning (`tcn_predictor.py`).
+  * **LSTM Baseline (`lstm`)**: Implementasi baseline *neural sequence* di `lstm_predictor.py`.
+  * Mode `compare` mengevaluasi ketiganya pada data yang sama dan mengembalikan metrik *temporal holdout* (`rmse`, `mae`, `mape_pct`, waktu latih) serta `best_model`.
+* Menormalkan satuan tangkapan (`ton -> kg`), mengisi celah kalender kosong, serta menangani kapal *cold-start* (`< 7` bulan histori).
 
 ### Tahap 2: Optimasi Multi-Objektif NSGA-III (*Prescriptive Stage*)
 * Menggunakan algoritma genetika multiobjektif *Non-dominated Sorting Genetic Algorithm III* (Platypus).
@@ -332,9 +335,9 @@ Untuk menjamin kecepatan komunikasi di dermaga tanpa memberatkan basis data:
 
 ## 8. Subsistem Audit Blockchain
 
-* **Struktur Blok**: Setiap blok menyimpan `index`, `timestamp`, `previous_hash`, `hash`, `nonce`, dan payload data transaksi tangkapan dalam format JSON kanonikal.
-* **Algoritma Konsensus**: Proof-of-Work (PoW) sederhana berbasis SHA-256 dengan tingkat kesulitan dinamis (*difficulty target*).
-* **Verifikasi Integritas Otomatis**: Layanan `BlockchainApplicationService.verify_chain()` memverifikasi keutuhan rantai blok dari blok genesis hingga blok mutakhir secara otomatis saat diakses oleh regulator.
+* **Struktur Blok**: Setiap blok menyimpan `index`, `timestamp` (`default=timezone.now`, dibulatkan ke `microsecond=0` saat hashing agar nilai DB konsisten saat verifikasi ulang), `previous_hash`, `hash`, `nonce`, dan payload data transaksi tangkapan dalam format JSON kanonikal.
+* **Algoritma Konsensus**: Proof-of-Work (PoW) sederhana berbasis SHA-256 (`0000` di `BlockchainApplicationService.add_block`, `00` di `blockchain/utils.py`).
+* **Verifikasi Integritas & Pemulihan**: `BlockchainApplicationService.verify_chain()` memverifikasi keutuhan rantai blok dari blok genesis hingga blok mutakhir secara otomatis saat diakses regulator/notifikasi; migrasi `0005_alter_blockchainblock_timestamp` menyegel ulang blok lama yang sempat terdampak ketidaksesuaian `auto_now_add`, dan `sync_live_alerts_for_user` otomatis menutup alert `blockchain-invalid-*` yang terbuka ketika status rantai kembali `valid: True`.
 
 ---
 
