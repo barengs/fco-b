@@ -159,8 +159,26 @@ class QuotaApplicationServiceTestCase(TestCase):
         self.assertEqual(models_returned, ["stl_catboost", "tcn", "lstm"])
         self.assertIn(compare_res.data["best_model"], ("stl_catboost", "tcn", "lstm"))
 
+    def test_predict_quota_rejects_insufficient_catch_history_under_3_months(self):
+        for months_count in (0, 2):
+            FishCatch.objects.filter(ship=self.ship).delete()
+            if months_count > 0:
+                self._seed_monthly_catches(months_count)
+            res = self.client.post(
+                "/api/ships/predict-quota/",
+                {
+                    "ship_registration_number": self.ship.registration_number,
+                    "prediction_months": 12,
+                    "epoch_level": 2,
+                    "model_type": "compare",
+                },
+                format="json",
+            )
+            self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST, res.data)
+            self.assertIn("minimal 3 bulan", res.data["error"])
+
     def test_predict_quota_cold_start_compare_mode(self):
-        self._seed_monthly_catches(4)
+        self._seed_monthly_catches(3)
 
         res = self.client.post(
             "/api/ships/predict-quota/",
@@ -174,7 +192,12 @@ class QuotaApplicationServiceTestCase(TestCase):
         )
         self.assertEqual(res.status_code, status.HTTP_200_OK, res.data)
         self.assertTrue(res.data["is_cold_start"])
-        self.assertLess(res.data["historical_months_count"], 7)
+        self.assertEqual(res.data["historical_months_count"], 3)
+        self.assertIsNone(res.data.get("best_model"))
+        self.assertEqual(
+            res.data["evaluation_metrics"]["evaluation_mode"],
+            "cold_start_no_holdout",
+        )
         self.assertEqual(len(res.data["comparison_results"]), 3)
         self.assertEqual(len(res.data["nsga_optimized"]), 12)
 

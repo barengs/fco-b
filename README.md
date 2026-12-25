@@ -242,7 +242,7 @@ Menyediakan agregasi KPI dan analitik instan tanpa komputasi berulang di sisi fr
 * `POST /api/ships/ships/import_ships/` — Impor massal data kapal via CSV (khusus administrator/staf operasional berizin `ships`, ditolak `403` untuk `owner`, `captain`, dan `regulator`).
 * `GET /api/ships/check-ship/?registration_number={no}` — Pemeriksaan cepat status validasi nomor registrasi kapal.
 * `GET /api/ships/ai-recommendations/` — Rekomendasi armada berkinerja terbaik berbasis evaluasi produktivitas historis (otomatis ter-scope per pemilik/nahkoda).
-* `POST /api/ships/predict-quota/` — Prediksi kuota bulanan kapal (`6–12` bulan) dengan pilihan model `stl_catboost` (default), `tcn`, `lstm` baseline, atau `compare` (komparasi 3 model + metrik temporal holdout RMSE/MAE/MAPE) yang dioptimasi oleh NSGA-III (`PredictQuotaThrottle` `20/minute`, ter-scope per pemilik/nahkoda).
+* `POST /api/ships/predict-quota/` — Prediksi kuota bulanan kapal (`6–12` bulan) dengan pilihan model `stl_catboost` (default), `tcn`, `lstm` baseline, atau `compare` yang dioptimasi oleh NSGA-III (`PredictQuotaThrottle` `20/minute`, ter-scope per pemilik/nahkoda). Menolak `400` untuk kapal dengan histori `< 3` bulan (`0–2` bulan); histori `3–6` bulan berjalan sebagai *cold-start* tanpa evaluasi holdout sintetis (`cold_start_no_holdout`), dan `>= 14` bulan menghitung metrik *temporal holdout* RMSE/MAE/MAPE.
 * `POST /api/ships/regulator/manual-quota/` — Alokasi atau penyesuaian kuota manual tahunan oleh regulator.
 
 ### D. Laporan Tangkapan & Analitik PNBP (`/api/catches/`)
@@ -302,7 +302,7 @@ FishPro Backend mengimplementasikan arsitektur AI hibrida dua tahap (**Dual-Stag
   * **Temporal Convolutional Network (`tcn`)**: Prediktor Deep Learning (`tcn_predictor.py`).
   * **LSTM Baseline (`lstm`)**: Implementasi baseline *neural sequence* di `lstm_predictor.py`.
   * Mode `compare` mengevaluasi ketiganya pada data yang sama dan mengembalikan metrik *temporal holdout* (`rmse`, `mae`, `mape_pct`, waktu latih) serta `best_model`.
-* Menormalkan satuan tangkapan (`ton -> kg`), mengisi celah kalender kosong, serta menangani kapal *cold-start* (`< 7` bulan histori).
+* Menormalkan satuan tangkapan (`ton -> kg`), mengisi celah kalender kosong, mewajibkan minimal `3` bulan histori tangkapan nyata (`0–2` bulan ditolak), menangani *cold-start* (`3–6` bulan histori) dengan mode evaluasi `cold_start_no_holdout`, dan menghitung metrik holdout pada `>= 14` bulan riil.
 
 ### Tahap 2: Optimasi Multi-Objektif NSGA-III (*Prescriptive Stage*)
 * Menggunakan algoritma genetika multiobjektif *Non-dominated Sorting Genetic Algorithm III* (Platypus).

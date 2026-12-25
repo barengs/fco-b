@@ -128,13 +128,23 @@ def _run_single_pipeline(
     start_month: int,
     anchor_year: int,
     anchor_month: int,
+    skip_holdout: bool = False,
 ) -> Dict[str, Any]:
-    eval_metrics = _evaluate_model_holdout(
-        model_key=model_key,
-        series=series,
-        epoch_level=epoch_level,
-        start_month=start_month,
-    )
+    if skip_holdout:
+        eval_metrics = {
+            "rmse": 0.0,
+            "mae": 0.0,
+            "mape_pct": 0.0,
+            "eval_horizon": 0,
+            "evaluation_mode": "cold_start_no_holdout",
+        }
+    else:
+        eval_metrics = _evaluate_model_holdout(
+            model_key=model_key,
+            series=series,
+            epoch_level=epoch_level,
+            start_month=start_month,
+        )
 
     t0 = time.perf_counter()
     predictor = _create_predictor(model_key)
@@ -238,6 +248,15 @@ def predict_and_optimize_quota(
         anchor_year, anchor_month = today.year, today.month
 
     raw_months_count = len(historical_data)
+    if raw_months_count < 3:
+        return {
+            "error": (
+                f"Data riwayat tangkapan kapal {ship.name} ({ship_registration_number}) "
+                f"baru {raw_months_count} bulan (minimal 3 bulan untuk prediksi AI). "
+                "Tambahkan data tangkapan lagi atau tetapkan kuota awal secara manual."
+            )
+        }
+
     is_cold_start = raw_months_count < 7
 
     if is_cold_start:
@@ -259,6 +278,7 @@ def predict_and_optimize_quota(
                 start_month=start_month,
                 anchor_year=anchor_year,
                 anchor_month=anchor_month,
+                skip_holdout=is_cold_start,
             )
             if "error" in run_res:
                 return run_res
@@ -277,16 +297,20 @@ def predict_and_optimize_quota(
                     r["training_time_s"],
                 ),
             )
+            compare_label = f"Komparasi 3 Model (Terbaik: {primary_run['model_label']})"
+            best_model_key: Optional[str] = primary_run["model"]
         else:
             primary_run = comparison_results[0]
+            compare_label = "Komparasi 3 Model"
+            best_model_key = None
 
         total_compare_time = round(sum(r["training_time_s"] for r in comparison_results), 2)
 
         return {
             "ship_registration": ship_registration_number,
             "model_type": "compare",
-            "model_label": f"Komparasi 3 Model (Terbaik: {primary_run['model_label']})",
-            "best_model": primary_run["model"],
+            "model_label": compare_label,
+            **({"best_model": best_model_key} if best_model_key else {}),
             "epoch_level": epoch_level,
             "epoch_used": primary_run["epoch_used"],
             "confidence": primary_run["confidence"],
@@ -335,6 +359,7 @@ def predict_and_optimize_quota(
         start_month=start_month,
         anchor_year=anchor_year,
         anchor_month=anchor_month,
+        skip_holdout=is_cold_start,
     )
     if "error" in single_res:
         return single_res

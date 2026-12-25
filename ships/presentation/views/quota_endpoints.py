@@ -38,7 +38,8 @@ class PredictQuotaThrottle(UserRateThrottle):
     
     Fitur:
     - Pilihan model `stl_catboost`, `tcn`, `lstm`, atau `compare`
-    - Metrik evaluasi temporal holdout (RMSE, MAE, MAPE, waktu latih)
+    - Wajib memiliki minimal 3 bulan histori tangkapan nyata (0–2 bulan ditolak 400; 3–6 bulan cold-start tanpa holdout sintetis)
+    - Metrik evaluasi temporal holdout (RMSE, MAE, MAPE, waktu latih) untuk >= 14 bulan riil
     - Rekomendasi kuota total dan bulanan berbasis NSGA-III''',
     request=QuotaPredictionInputSerializer,
     responses={

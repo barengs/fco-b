@@ -13,7 +13,7 @@ The Quota Prediction API provides intelligent fishing quota recommendations for 
 
 ## Sequential Process
 
-1. **Forecasting Stage**: Selected model (`stl_catboost`, `tcn`, or `lstm`, or all three in `compare` mode) normalizes historical catches (`ton -> kg`), fills continuous calendar months, handles cold-start vessels (`< 7` historical months), and forecasts `6–12` months ahead.
+1. **Forecasting Stage**: Selected model (`stl_catboost`, `tcn`, or `lstm`, or all three in `compare` mode) normalizes historical catches (`ton -> kg`), fills continuous calendar months, requires at least `3` real catch months (`0–2` months returns `400 Bad Request`), extends `3–6` real months via cold-start seasonal baseline without synthetic holdout (`cold_start_no_holdout`), computes real `temporal_holdout` metrics at `14+` real months, and forecasts `6–12` months ahead.
 2. **Optimization Stage (NSGA-III)**: Evaluates multi-objective Pareto solutions around the forecast and returns monthly optimized quotas (`nsga_optimized`), `recommended_quota`, and `recommended_monthly_quota`.
 
 ## Endpoint
@@ -171,6 +171,14 @@ curl -X POST \
 ## Error Responses
 
 ### 400 Bad Request
+
+```json
+{
+  "error": "Data riwayat tangkapan kapal KM Maritim (REG-9999) baru 2 bulan (minimal 3 bulan untuk prediksi AI). Tambahkan data tangkapan lagi atau tetapkan kuota awal secara manual."
+}
+```
+
+Or validation error on malformed payload:
 
 ```json
 {
