@@ -2,6 +2,13 @@ from rest_framework import serializers
 
 
 class QuotaPredictionInputSerializer(serializers.Serializer):
+    MODEL_CHOICES = [
+        ('stl_catboost', 'STL Decomposition + CatBoost (Machine Learning)'),
+        ('tcn', 'Temporal Convolutional Network (Deep Learning)'),
+        ('lstm', 'LSTM Baseline Existing'),
+        ('compare', 'Komparasi 3 Model Sekaligus'),
+    ]
+
     ship_registration_number = serializers.CharField(
         required=True,
         help_text="Nomor registrasi kapal untuk prediksi kuota"
@@ -18,12 +25,18 @@ class QuotaPredictionInputSerializer(serializers.Serializer):
         default=5,
         min_value=1,
         max_value=5,
-        help_text="""Level epoch untuk training LSTM (1-5):
-        1: 4 epoch (20% - cepat tapi kurang akurat)
-        2: 8 epoch (40% - sedang)
-        3: 12 epoch (60% - balance)
-        4: 16 epoch (80% - akurat tapi lambat)
-        5: 20 epoch (100% - maksimal akurat)"""
+        help_text="""Level iterasi/epoch untuk training model (1-5):
+        1: 20% - cepat tapi kurang akurat
+        2: 40% - sedang
+        3: 60% - balance
+        4: 80% - akurat
+        5: 100% - maksimal akurat"""
+    )
+    model_type = serializers.ChoiceField(
+        required=False,
+        default='stl_catboost',
+        choices=MODEL_CHOICES,
+        help_text="Pilihan model peramalan tahap 1 sebelum optimasi NSGA-III"
     )
 
 
@@ -37,16 +50,59 @@ class NSGA3OptimizedPredictionSerializer(serializers.Serializer):
     optimized_value = serializers.FloatField()
 
 
+class ModelEvaluationMetricsSerializer(serializers.Serializer):
+    rmse = serializers.FloatField()
+    mae = serializers.FloatField()
+    mape_pct = serializers.FloatField()
+    eval_horizon = serializers.IntegerField()
+    evaluation_mode = serializers.CharField()
+    training_time_s = serializers.FloatField(required=False)
+    nsga_fitness = serializers.FloatField(required=False)
+    nsga_delta_pct = serializers.FloatField(required=False)
+
+
+class ModelComparisonItemSerializer(serializers.Serializer):
+    model = serializers.CharField()
+    model_label = serializers.CharField()
+    family = serializers.CharField()
+    epoch_used = serializers.IntegerField()
+    confidence = serializers.FloatField()
+    training_time = serializers.CharField()
+    training_time_s = serializers.FloatField()
+    rmse = serializers.FloatField()
+    mae = serializers.FloatField()
+    mape_pct = serializers.FloatField()
+    eval_horizon = serializers.IntegerField()
+    evaluation_mode = serializers.CharField()
+    predicted_total_quota = serializers.FloatField()
+    recommended_quota = serializers.FloatField()
+    recommended_monthly_quota = serializers.FloatField()
+    nsga_delta_pct = serializers.FloatField()
+    nsga_fitness = serializers.FloatField()
+    predictions = LSTMQuotaPredictionSerializer(many=True)
+    nsga_optimized = NSGA3OptimizedPredictionSerializer(many=True)
+
+
 class QuotaPredictionResponseSerializer(serializers.Serializer):
     ship_registration_number = serializers.CharField()
     ship_name = serializers.CharField()
+    model_type = serializers.CharField(required=False)
+    model_label = serializers.CharField(required=False)
+    best_model = serializers.CharField(required=False)
     epoch_level = serializers.IntegerField()
     epoch_used = serializers.IntegerField()
     confidence = serializers.FloatField()
+    is_cold_start = serializers.BooleanField(required=False)
+    historical_months_count = serializers.IntegerField(required=False)
+    predictions = LSTMQuotaPredictionSerializer(many=True, required=False)
     lstm_predictions = LSTMQuotaPredictionSerializer(many=True)
     nsga_optimized = NSGA3OptimizedPredictionSerializer(many=True)
+    predicted_total_quota = serializers.FloatField(required=False)
     recommended_quota = serializers.FloatField()
+    recommended_monthly_quota = serializers.FloatField(required=False)
     training_time = serializers.CharField()
+    evaluation_metrics = ModelEvaluationMetricsSerializer(required=False)
+    comparison_results = ModelComparisonItemSerializer(many=True, required=False)
 
 
 class ManualQuotaInputSerializer(serializers.Serializer):

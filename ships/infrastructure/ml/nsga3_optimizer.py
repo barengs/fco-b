@@ -3,36 +3,49 @@ NSGA-III Genetic Quota Optimizer
 Many-objective evolutionary algorithm using reference directions for sustainable fishing quota allocation.
 """
 
+import random
 import numpy as np
 from platypus import NSGAIII, Problem, Real
 
 class NSGA3QuotaOptimizer:
     """
     Proper NSGA-III implementation for quota optimization using Platypus.
-    This optimizer takes LSTM predictions and optimizes them based on multiple objectives.
+    This optimizer takes time-series forecast predictions and optimizes them based on multiple objectives.
     """
 
-    def __init__(self, population_size=30, generations=20):
+    def __init__(self, population_size=30, generations=20, seed=42):
         self.population_size = population_size
         self.generations = generations
+        self.seed = seed
+
+    def optimize_predictions(self, predictions, historical_catches, environmental_weights=None):
+        """Alias for optimize_lstm_predictions supporting any forecasting model output."""
+        return self.optimize_lstm_predictions(
+            predictions, historical_catches, environmental_weights=environmental_weights
+        )
 
     def optimize_lstm_predictions(self, lstm_predictions, historical_catches, environmental_weights=None):
         """
-        Optimize LSTM predictions using NSGA-III with multiple objectives:
+        Optimize forecast predictions using NSGA-III with multiple objectives:
         1. Maximize total catch potential
         2. Minimize environmental impact
         3. Maximize fairness (equal distribution)
         4. Minimize overfishing risk
         """
-        if not lstm_predictions or len(lstm_predictions) == 0:
+        if lstm_predictions is None or len(lstm_predictions) == 0:
             return []
+
+        if self.seed is not None:
+            random.seed(self.seed)
+            np.random.seed(self.seed)
 
         num_ships = len(lstm_predictions)
         if num_ships == 0:
             return []
 
-        lstm_preds = np.array(lstm_predictions)
-        hist_catches = np.array(historical_catches) if historical_catches else np.zeros(num_ships)
+        lstm_preds = np.array(lstm_predictions, dtype=float)
+        has_history = historical_catches is not None and len(historical_catches) > 0
+        hist_catches = np.array(historical_catches, dtype=float) if has_history else np.zeros(num_ships)
 
         if environmental_weights is None:
             environmental_weights = np.ones(num_ships) * 0.1
@@ -119,7 +132,8 @@ class NSGA3QuotaOptimizer:
             return [0.5] * len(optimized_predictions) if optimized_predictions else []
 
         fitness_scores = []
-        hist_avg = np.mean(historical_catches) if historical_catches else 0
+        has_history = historical_catches is not None and len(historical_catches) > 0
+        hist_avg = np.mean(historical_catches) if has_history else 0
 
         for opt_pred, lstm_pred in zip(optimized_predictions, lstm_predictions):
             stability_score = 1.0 - min(1.0, abs(opt_pred - lstm_pred) / (lstm_pred + 1e-8))

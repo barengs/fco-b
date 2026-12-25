@@ -1,6 +1,7 @@
 asgiref==3.13.0
 argon2-cffi>=23.1.0
 attrs==25.3.0
+catboost==1.2.10
 diff-match-patch==20241021
 Django==5.2.19
 django-cors-headers==4.8.0

@@ -1,11 +1,12 @@
 """
-Views for Quota Prediction using LSTM and NSGA-III algorithms
-LSTM performs initial prediction, then NSGA-III optimizes the results.
+Views for Quota Prediction using selectable forecasting models (STL+CatBoost, TCN, LSTM)
+paired with NSGA-III multi-objective quota optimization.
 """
 
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 from rest_framework import status
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 
@@ -20,21 +21,25 @@ from ...serializers_quota import (
 _quota_service = QuotaApplicationService()
 
 
+class PredictQuotaThrottle(UserRateThrottle):
+    scope = 'predict_quota'
+
+
 @extend_schema(
     tags=['Ships'],
-    summary='Prediksi Kuota Kapal dengan LSTM dan NSGA-III',
+    summary='Prediksi Kuota Kapal dengan STL+CatBoost, TCN, LSTM & NSGA-III',
     description='''Memprediksi kuota penangkapan ikan untuk kapal berdasarkan nomor registrasi 
-    menggunakan algoritma LSTM dan NSGA-III berdasarkan data historis pelaporan penangkapan.
+    menggunakan pilihan model peramalan (STL+CatBoost, TCN, atau LSTM baseline) yang dioptimasi 
+    dengan NSGA-III, serta mendukung mode komparasi 3 model sekaligus (`model_type="compare"`).
     
     Cara kerja:
-    1. LSTM melakukan prediksi awal berdasarkan tren historis
-    2. NSGA-III mengoptimasi hasil LSTM berdasarkan faktor keberlanjutan dan dampak lingkungan
+    1. Tahap prediksi: STL+CatBoost (ML), TCN (DL), atau LSTM (baseline) memproyeksikan tren tangkapan
+    2. Tahap optimasi: NSGA-III mengoptimasi hasil prediksi berdasarkan keberlanjutan, pemerataan, dan risiko overfishing
     
     Fitur:
-    - Prediksi kuota menggunakan LSTM yang dioptimasi dengan NSGA-III
-    - Interval kepercayaan untuk prediksi
-    - Skor kebugaran untuk hasil optimasi
-    - Rekomendasi kuota berdasarkan hasil optimasi''',
+    - Pilihan model `stl_catboost`, `tcn`, `lstm`, atau `compare`
+    - Metrik evaluasi temporal holdout (RMSE, MAE, MAPE, waktu latih)
+    - Rekomendasi kuota total dan bulanan berbasis NSGA-III''',
     request=QuotaPredictionInputSerializer,
     responses={
         200: QuotaPredictionResponseSerializer,
@@ -54,6 +59,7 @@ _quota_service = QuotaApplicationService()
 )
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
+@throttle_classes([PredictQuotaThrottle])
 def predict_ship_quota(request):
     """
     Endpoint untuk memprediksi kuota penangkapan ikan berdasarkan nomor registrasi kapal.
@@ -70,6 +76,7 @@ def predict_ship_quota(request):
     ship_registration_number = validated_data['ship_registration_number']  # type: ignore
     prediction_months = validated_data.get('prediction_months', 12)  # type: ignore
     epoch_level = validated_data.get('epoch_level', 5)  # type: ignore
+    model_type = validated_data.get('model_type', 'stl_catboost')  # type: ignore
 
     user = request.user
     is_privileged = bool(
@@ -104,7 +111,8 @@ def predict_ship_quota(request):
     result = _quota_service.predict_quota_for_ship(
         ship_registration_number=ship_registration_number,
         prediction_months=prediction_months,
-        epoch_level=epoch_level
+        epoch_level=epoch_level,
+        model_type=model_type,
     )
 
     if 'error' in result:

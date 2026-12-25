@@ -42,9 +42,10 @@ class QuotaApplicationService:
         ship_registration_number: str,
         prediction_months: int = 12,
         epoch_level: int = 5,
+        model_type: str = 'stl_catboost',
     ) -> Dict[str, Any]:
         """
-        Execute AI quota forecasting (LSTM + NSGA-III) for a registered vessel.
+        Execute AI quota forecasting (STL+CatBoost / TCN / LSTM + NSGA-III) for a registered vessel.
         """
         try:
             ship = self.ship_model._default_manager.get(registration_number=ship_registration_number)
@@ -56,7 +57,10 @@ class QuotaApplicationService:
 
         try:
             optimized_results = predict_and_optimize_quota(
-                ship_registration_number, prediction_months, epoch_level
+                ship_registration_number,
+                prediction_months,
+                epoch_level,
+                model_type=model_type,
             )
         except Exception:
             logger.exception("Gagal menghitung prediksi kuota untuk kapal %s", ship_registration_number)

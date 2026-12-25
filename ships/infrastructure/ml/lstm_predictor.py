@@ -35,8 +35,12 @@ class LSTMQuotaPredictor:
         return level_mapping.get(level, 20)
 
     def create_train_val_split(self, X, y, validation_split=0.2):
-        """Split data into training and validation sets"""
-        split_idx = int(len(X) * (1 - validation_split))
+        """Split data into training and validation sets safely even on tiny arrays."""
+        if len(X) <= 1:
+            return X, X, y, y
+        split_idx = max(1, int(len(X) * (1 - validation_split)))
+        if split_idx >= len(X):
+            split_idx = len(X) - 1
         X_train, X_val = X[:split_idx], X[split_idx:]
         y_train, y_val = y[:split_idx], y[split_idx:]
         return X_train, X_val, y_train, y_val
@@ -142,7 +146,7 @@ class LSTMQuotaPredictor:
             self.model.Wy -= self.model.learning_rate * dWy
             self.model.by -= self.model.learning_rate * dby
 
-        return total_loss / len(X)
+        return total_loss / len(X) if len(X) > 0 else 0.0
 
     def _validate_epoch(self, X, y):
         """Validate for one epoch and return average loss"""
@@ -163,7 +167,7 @@ class LSTMQuotaPredictor:
             loss = 0.5 * np.sum((y_pred - y_t) ** 2)
             total_loss += loss
 
-        return total_loss / len(X) if len(X) > 0 else 0
+        return total_loss / len(X) if len(X) > 0 else 0.0 if len(X) > 0 else 0
 
     def predict(self, historical_data, steps=1):
         """Predict future values using trained LSTM"""

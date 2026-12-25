@@ -243,6 +243,7 @@ REST_FRAMEWORK = {
         'auth_login': '5/minute',
         'auth_otp': '5/minute',
         'ship_check': '15/minute',
+        'predict_quota': '20/minute',
     },
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 20,
