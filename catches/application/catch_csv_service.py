@@ -202,6 +202,8 @@ class CatchCsvImportService:
                     'unit': row.get('unit', 'kg').strip(),
                     'value': row.get('value', '').strip() or None,
                     'notes': row.get('notes', '').strip() or None,
+                    'wpp_id': (row.get('wpp_id') or row.get('wpp') or '').strip() or None,
+                    'wpp_code': (row.get('wpp_code') or '').strip() or None,
                     'wpp_name': row.get('wpp_name', '').strip() or None,
                 }
                 catch_groups[catch_key]['catch_details'].append(detail)
@@ -297,7 +299,7 @@ class CatchCsvImportService:
     @staticmethod
     def _validate_catch_data_api(catch_data, ship, dry_run=False):
         from fish.models import FishSpecies
-        from regions.models import FishingArea
+        from regions.application.region_service import RegionApplicationService
 
         validated_details = []
         for detail in catch_data['catch_details']:
@@ -312,27 +314,33 @@ class CatchCsvImportService:
                 else:
                     fish_species = FishSpecies(name=detail['fish_species_name'])
 
-            wpp = None
-            if detail['wpp_name']:
-                try:
-                    wpp = FishingArea.objects.get(nama=detail['wpp_name'])
-                except FishingArea.DoesNotExist:
-                    pass
+            has_wpp_input = bool(
+                detail.get('wpp_id') or detail.get('wpp_code') or detail.get('wpp_name')
+            )
+            wpp = (
+                RegionApplicationService.resolve_fishing_area(
+                    wpp_id=detail.get('wpp_id'),
+                    wpp_code=detail.get('wpp_code'),
+                    wpp_name=detail.get('wpp_name'),
+                )
+                if has_wpp_input
+                else getattr(ship, 'wpp', None)
+            )
 
             validated_details.append({
-                'fish_species': fish_species,
+                'fish_species': fish_species.id,
                 'quantity': float(detail['quantity'] or 0),
                 'unit': detail.get('unit', 'kg'),
                 'value': float(detail['value']) if detail.get('value') else None,
                 'notes': detail.get('notes') or '',
-                'wpp': wpp,
+                'wpp': wpp.id if wpp else None,
                 'tarif_index': 0,
                 'pnkp': 0,
                 'pnbp': 0,
             })
 
         return {
-            'ship': ship,
+            'ship': ship.registration_number,
             'catch_date': catch_data['catch_date'],
             'catch_type': catch_data.get('catch_type', ''),
             'location_latitude': catch_data.get('location_latitude') or 0,

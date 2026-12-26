@@ -1,0 +1,13 @@
+ship_registration,ship_name,owner_name,captain_name,captain_license,quota_amount,catch_date,catch_type,location_latitude,location_longitude,description,fish_species_name,quantity,unit,value,notes,wpp_name
+REG-9999,KM Maritim,Pemilik Maritim,Nahkoda Maritim,LIC-MAR-9999,10000,2026-10-08,pelagic,-5.950000,106.100000,Operasi penangkapan Oktober 2026 (Trip 1),Tongkol,450,kg,9000000,Mutu baik,WPP 712
+REG-9999,KM Maritim,Pemilik Maritim,Nahkoda Maritim,LIC-MAR-9999,10000,2026-10-08,pelagic,-5.950000,106.100000,Operasi penangkapan Oktober 2026 (Trip 1),Cakalang,320,kg,7040000,Mutu baik,WPP 712
+REG-9999,KM Maritim,Pemilik Maritim,Nahkoda Maritim,LIC-MAR-9999,10000,2026-10-22,pelagic,-5.920000,106.150000,Operasi penangkapan Oktober 2026 (Trip 2),Tenggiri,480,kg,12000000,Mutu prima,WPP 712
+REG-9999,KM Maritim,Pemilik Maritim,Nahkoda Maritim,LIC-MAR-9999,10000,2026-10-22,pelagic,-5.920000,106.150000,Operasi penangkapan Oktober 2026 (Trip 2),Tongkol,300,kg,6000000,Mutu baik,WPP 712
+REG-9999,KM Maritim,Pemilik Maritim,Nahkoda Maritim,LIC-MAR-9999,10000,2026-11-09,pelagic,-5.980000,106.220000,Operasi penangkapan November 2026 (Trip 3),Cakalang,410,kg,9020000,Mutu baik,WPP 712
+REG-9999,KM Maritim,Pemilik Maritim,Nahkoda Maritim,LIC-MAR-9999,10000,2026-11-09,pelagic,-5.980000,106.220000,Operasi penangkapan November 2026 (Trip 3),Tenggiri,290,kg,7250000,Mutu prima,WPP 712
+REG-9999,KM Maritim,Pemilik Maritim,Nahkoda Maritim,LIC-MAR-9999,10000,2026-11-23,demersal,-6.010000,106.180000,Operasi penangkapan November 2026 (Trip 4),Kakap Merah,440,kg,13200000,Mutu prima,WPP 712
+REG-9999,KM Maritim,Pemilik Maritim,Nahkoda Maritim,LIC-MAR-9999,10000,2026-11-23,demersal,-6.010000,106.180000,Operasi penangkapan November 2026 (Trip 4),Kerapu,280,kg,9800000,Mutu prima,WPP 712
+REG-9999,KM Maritim,Pemilik Maritim,Nahkoda Maritim,LIC-MAR-9999,10000,2026-12-07,pelagic,-5.940000,106.120000,Operasi penangkapan Desember 2026 (Trip 5),Tongkol,390,kg,7800000,Mutu baik,WPP 712
+REG-9999,KM Maritim,Pemilik Maritim,Nahkoda Maritim,LIC-MAR-9999,10000,2026-12-07,pelagic,-5.940000,106.120000,Operasi penangkapan Desember 2026 (Trip 5),Cakalang,260,kg,5720000,Mutu baik,WPP 712
+REG-9999,KM Maritim,Pemilik Maritim,Nahkoda Maritim,LIC-MAR-9999,10000,2026-12-19,demersal,-5.990000,106.160000,Operasi penangkapan Desember 2026 (Trip 6),Kakap Merah,360,kg,10800000,Mutu prima,WPP 712
+REG-9999,KM Maritim,Pemilik Maritim,Nahkoda Maritim,LIC-MAR-9999,10000,2026-12-19,demersal,-5.990000,106.160000,Operasi penangkapan Desember 2026 (Trip 6),Tenggiri,220,kg,5500000,Mutu baik,WPP 712

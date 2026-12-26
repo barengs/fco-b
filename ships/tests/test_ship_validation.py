@@ -709,3 +709,54 @@ class CaptainAndOwnerCrossModuleScopingTests(TestCase):
         )
         self.assertEqual(wipe_res.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertTrue(Ship.objects.filter(id=self.ship_a.id).exists())
+
+    def test_ship_wpp_assignment_csv_import_and_dashboard_fallback(self):
+        from catches.application.dashboard_service import get_regulator_dashboard_summary
+        from regions.models import FishingArea
+        from ships.models import Quota
+
+        area = FishingArea.objects.create(nama="Laut Jawa", code="WPP-712")
+        admin_user = CustomUser.objects.create_user(
+            username="ship_wpp_admin",
+            password="Password123!",
+            role="admin",
+            is_staff=True,
+        )
+        admin_client = APIClient()
+        admin_client.force_authenticate(user=admin_user)
+
+        create_res = admin_client.post(
+            "/api/ships/ships/",
+            {
+                "name": "KM Nusantara WPP",
+                "registration_number": "REG-WPP-01",
+                "gross_tonnage": "65.00",
+                "wpp": area.id,
+            },
+            format="json",
+        )
+        self.assertEqual(create_res.status_code, status.HTTP_201_CREATED, create_res.data)
+        self.assertEqual(create_res.data["wpp"], area.id)
+        self.assertEqual(create_res.data["wpp_code"], "WPP-712")
+        self.assertEqual(create_res.data["wpp_name"], "Laut Jawa")
+
+        ship_obj = Ship.objects.get(registration_number="REG-WPP-01")
+        Quota.objects.create(
+            ship=ship_obj,
+            year=timezone.localdate().year,
+            quota=Decimal("10000.00"),
+            remaining_quota=Decimal("10000.00"),
+        )
+        radar = get_regulator_dashboard_summary()["vessels_radar"]
+        matched = next(v for v in radar if v["reg"] == "REG-WPP-01")
+        self.assertEqual(matched["wpp_code"], "WPP-712")
+
+        csv_res = admin_client.post(
+            "/api/ships/ships/import_ships/",
+            {
+                "csv_data": f"name,registration_number,gross_tonnage,wpp_id\nKM CSV WPP,REG-WPP-02,55,{area.id}\n"
+            },
+            format="json",
+        )
+        self.assertEqual(csv_res.status_code, status.HTTP_200_OK, csv_res.data)
+        self.assertEqual(Ship.objects.get(registration_number="REG-WPP-02").wpp_id, area.id)

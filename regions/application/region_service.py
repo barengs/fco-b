@@ -31,6 +31,56 @@ class RegionApplicationService:
     def _get_model(self, app_label: str, model_name: str):
         return apps.get_model(app_label, model_name)
 
+    @staticmethod
+    def resolve_fishing_area(
+        *,
+        wpp_id: Any = None,
+        wpp_code: Optional[str] = None,
+        wpp_name: Optional[str] = None,
+    ):
+        """Resolve FishingArea from numeric ID, WPP code, or area name."""
+        FishingArea = apps.get_model('regions', 'FishingArea')
+
+        raw_id = str(wpp_id if wpp_id is not None else '').strip()
+        raw_code_candidate: Optional[str] = None
+        if raw_id:
+            if raw_id.isdigit():
+                area = FishingArea.objects.filter(pk=int(raw_id)).first()
+                if area is not None:
+                    return area
+            raw_code_candidate = raw_id
+
+        code_val = (wpp_code or raw_code_candidate or '').strip()
+        if code_val:
+            normalized = code_val.upper()
+            alt_dashed = normalized.replace('WPP ', 'WPP-')
+            alt_bare = normalized.replace('WPP-', '').replace('WPP ', '').strip()
+            for candidate in (code_val, normalized, alt_dashed, alt_bare):
+                if not candidate:
+                    continue
+                area = FishingArea.objects.filter(code__iexact=candidate).first()
+                if area is not None:
+                    return area
+
+        name_val = (wpp_name or '').strip()
+        if name_val:
+            area = FishingArea.objects.filter(nama__iexact=name_val).first()
+            if area is not None:
+                return area
+            alt_dashed = name_val.upper().replace('WPP ', 'WPP-')
+            alt_bare = alt_dashed.replace('WPP-', '').replace('WPP ', '').strip()
+            for candidate in (name_val, alt_dashed, alt_bare):
+                if not candidate:
+                    continue
+                area = FishingArea.objects.filter(code__iexact=candidate).first()
+                if area is not None:
+                    return area
+            area = FishingArea.objects.filter(nama__icontains=name_val).first()
+            if area is not None:
+                return area
+
+        return None
+
     def get_all_regions(self) -> List[dict]:
         """Get all fishing zones."""
         regions = self.region_model.objects.all().order_by('code')

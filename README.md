@@ -239,7 +239,7 @@ Menyediakan agregasi KPI dan analitik instan tanpa komputasi berulang di sisi fr
 * `GET /api/ships/ships/{id}/` — Detail data kapal beserta riwayat kuota tahun berjalan (dijaga `IsShipOwnerOrAdmin` anti-IDOR).
 * `GET /api/ships/ships/by_owner/` & `by_captain/` — Daftar kapal terfilter pemilik/nahkoda (tervalidasi anti-IDOR; pengguna non-privileged hanya bisa mengambil data miliknya sendiri).
 * `GET /api/ships/ships/download_template/` — Unduh template CSV resmi untuk import massal armada kapal.
-* `POST /api/ships/ships/import_ships/` — Impor massal data kapal via CSV (khusus administrator/staf operasional berizin `ships`, ditolak `403` untuk `owner`, `captain`, dan `regulator`).
+* `POST /api/ships/ships/import_ships/` — Impor massal data kapal via CSV (khusus administrator/staf operasional berizin `ships`, ditolak `403` untuk `owner`, `captain`, dan `regulator`; mendukung penautan WPP operasi kapal via `wpp_id`/`wpp_code`/`wpp_name`).
 * `GET /api/ships/check-ship/?registration_number={no}` — Pemeriksaan cepat status validasi nomor registrasi kapal.
 * `GET /api/ships/ai-recommendations/` — Rekomendasi armada berkinerja terbaik berbasis evaluasi produktivitas historis (otomatis ter-scope per pemilik/nahkoda).
 * `POST /api/ships/predict-quota/` — Prediksi kuota bulanan kapal (`6–12` bulan) dengan pilihan model `stl_catboost` (default), `tcn`, `lstm` baseline, atau `compare` yang dioptimasi oleh NSGA-III (`PredictQuotaThrottle` `20/minute`, ter-scope per pemilik/nahkoda). Menolak `400` untuk kapal dengan histori `< 3` bulan (`0–2` bulan); histori `3–6` bulan berjalan sebagai *cold-start* tanpa evaluasi holdout sintetis (`cold_start_no_holdout`), dan `>= 14` bulan menghitung metrik *temporal holdout* RMSE/MAE/MAPE.

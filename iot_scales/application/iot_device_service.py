@@ -255,10 +255,11 @@ class SmartScaleApplicationService:
 
             notes_text = operator_notes or f"Hasil timbang resmi timbangan pelabuhan {reading.device_id}"
 
+            resolved_wpp = wpp or getattr(ship, 'wpp', None)
             catch_detail = CatchDetail(
                 fish_catch=fish_catch,
                 fish_species=species,
-                wpp=wpp,
+                wpp=resolved_wpp,
                 quantity=measured_weight,
                 unit=reading.unit,
                 notes=notes_text

@@ -295,3 +295,73 @@ class FishCatchWithDetailsAPITestCase(TestCase):
         self.client.force_authenticate(user=self.user)
         res = self.client.post("/api/catches/pnbp/predict/", {}, format="json")
         self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_import_km_maritim_3_month_csv_enables_cold_start_prediction(self):
+        from decimal import Decimal
+        from pathlib import Path
+        from django.contrib.auth import get_user_model
+        from catches.models import CatchDetail
+        from regions.models import FishingArea
+        from ships.models import Quota, Ship
+
+        area = FishingArea.objects.create(nama="Laut Jawa", code="WPP-712")
+        UserModel = get_user_model()
+        admin_user = UserModel.objects.create_user(
+            username="csv_admin_maritim",
+            password="Password123!",
+            role="admin",
+            is_staff=True,
+        )
+        ship = Ship.objects.create(
+            name="KM Maritim",
+            registration_number="REG-9999",
+            gross_tonnage=Decimal("60.00"),
+            wpp=area,
+            active=True,
+        )
+        quota = Quota.objects.create(
+            ship=ship,
+            year=2026,
+            quota=Decimal("10000.00"),
+            remaining_quota=Decimal("10000.00"),
+        )
+
+        csv_path = (
+            Path(__file__).resolve().parents[2]
+            / "data"
+            / "samples"
+            / "catch_data_km_maritim_3_months.csv"
+        )
+        csv_text = csv_path.read_text(encoding="utf-8")
+
+        self.client.force_authenticate(user=admin_user)
+        imp_res = self.client.post(
+            "/api/catches/fish-catches-with-details/import_csv/",
+            {"csv_data": csv_text, "dry_run": False},
+            format="json",
+        )
+        self.assertEqual(imp_res.status_code, status.HTTP_200_OK, imp_res.data)
+        self.assertEqual(imp_res.data["error_count"], 0, imp_res.data)
+        self.assertEqual(imp_res.data["success_count"], 6)
+
+        quota.refresh_from_db()
+        self.assertEqual(quota.remaining_quota, Decimal("5800.00"))
+        self.assertEqual(CatchDetail.objects.filter(fish_catch__ship=ship, wpp=area).count(), 12)
+
+        pred_res = self.client.post(
+            "/api/ships/predict-quota/",
+            {
+                "ship_registration_number": "REG-9999",
+                "prediction_months": 12,
+                "epoch_level": 2,
+                "model_type": "compare",
+            },
+            format="json",
+        )
+        self.assertEqual(pred_res.status_code, status.HTTP_200_OK, pred_res.data)
+        self.assertTrue(pred_res.data["is_cold_start"])
+        self.assertEqual(pred_res.data["historical_months_count"], 3)
+        self.assertEqual(
+            pred_res.data["evaluation_metrics"]["evaluation_mode"],
+            "cold_start_no_holdout",
+        )

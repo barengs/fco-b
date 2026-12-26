@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
     create=extend_schema(
         tags=['Ships'],
         summary='Tambah kapal baru',
-        description='Mendaftarkan kapal penangkap ikan baru ke dalam sistem',
+        description='Mendaftarkan kapal penangkap ikan baru ke dalam sistem (termasuk WPP wilayah operasi opsional)',
     ),
     update=extend_schema(
         tags=['Ships'],
@@ -55,7 +55,7 @@ class ShipViewSet(viewsets.ModelViewSet):
     """
     ViewSet untuk mengelola kapal penangkap ikan.
     """
-    queryset = Ship.objects.select_related('owner', 'captain').prefetch_related('quotas').all().order_by('id')
+    queryset = Ship.objects.select_related('owner', 'captain', 'wpp').prefetch_related('quotas').all().order_by('id')
     serializer_class = ShipSerializer
     permission_classes = [permissions.IsAuthenticated, IsShipOwnerOrAdmin]
 

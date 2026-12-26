@@ -209,7 +209,7 @@ def get_regulator_dashboard_summary() -> dict:
     current_year = timezone.localdate().year
     total_ships = Ship.objects.filter(active=True).count()
     active_quotas = list(
-        Quota.objects.filter(is_active=True, year=current_year).select_related('ship')
+        Quota.objects.filter(is_active=True, year=current_year).select_related('ship', 'ship__wpp')
     )
     radar_ship_ids = [q.ship_id for q in active_quotas]
     latest_wpp_by_ship = {}
@@ -243,7 +243,7 @@ def get_regulator_dashboard_summary() -> dict:
             'ship_id': q.ship_id,
             'name': q.ship.name,
             'reg': q.ship.registration_number,
-            'wpp_code': latest_wpp_by_ship.get(q.ship_id) or '',
+            'wpp_code': latest_wpp_by_ship.get(q.ship_id) or (q.ship.wpp.code if q.ship.wpp else ''),
             'quota_percentage': pct,
             'remaining_quota_kg': rem,
             'status': 'Kritis' if pct < 15 else ('Waspada' if pct < 35 else 'Aman'),

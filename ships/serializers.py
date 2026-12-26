@@ -25,6 +25,8 @@ class QuotaInfoSerializer(serializers.Serializer):
 class ShipSerializer(serializers.ModelSerializer):
     owner_name = serializers.ReadOnlyField(source='owner.full_name')
     captain_name = serializers.ReadOnlyField(source='captain.full_name')
+    wpp_code = serializers.ReadOnlyField(source='wpp.code')
+    wpp_name = serializers.ReadOnlyField(source='wpp.nama')
     current_year_quota = serializers.SerializerMethodField()
 
     def __init__(self, *args, **kwargs):
@@ -91,8 +93,12 @@ class ShipSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Ship
-        fields = ['id', 'name', 'registration_number', 'owner', 'owner_name', 'captain', 'captain_name',
-                  'length', 'width', 'gross_tonnage', 'year_built', 'home_port', 'active', 'current_year_quota']
+        fields = [
+            'id', 'name', 'registration_number', 'owner', 'owner_name',
+            'captain', 'captain_name', 'wpp', 'wpp_code', 'wpp_name',
+            'length', 'width', 'gross_tonnage', 'year_built', 'home_port',
+            'active', 'current_year_quota',
+        ]
 
 
 class QuotaSerializer(serializers.ModelSerializer):

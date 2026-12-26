@@ -32,7 +32,7 @@ The template download endpoint does not require authentication.
 
 ### Parameters
 
-- `csv_data`: A string containing CSV data with headers: `name,registration_number,owner_name,captain_name,length,width,gross_tonnage,year_built,home_port,active`
+- `csv_data`: A string containing CSV data with headers: `name,registration_number,length,width,gross_tonnage,year_built,home_port,wpp_id,active` (optional WPP columns `wpp_id`, `wpp_code`, or `wpp_name` are also resolved automatically)
 - `clear_existing`: If true, all existing ships will be deleted before importing
 
 ## Response Format (Import)
@@ -60,6 +60,7 @@ The CSV data must include the following headers:
 - `gross_tonnage`: Gross tonnage of the ship (optional, numeric)
 - `year_built`: Year the ship was built (optional, integer)
 - `home_port`: Home port of the ship (optional)
+- `wpp_id` / `wpp_code` / `wpp_name`: Registered operating WPP zone ID, code (e.g. `WPP-712`), or area name (optional)
 - `active`: Whether the ship is active (optional, boolean: true/false, default: true)
 
 ## Example Usage

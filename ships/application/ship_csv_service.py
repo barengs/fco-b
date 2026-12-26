@@ -17,7 +17,8 @@ class ShipCsvService:
     KNOWN_HEADERS = [
         'name', 'nama_kapal', 'registration_number', 'no_buku_kapal',
         'length', 'panjang', 'width', 'lebar', 'gross_tonnage', 'tonase_kotor',
-        'year_built', 'tahun_dibuat', 'home_port', 'pelabuhan_asal', 'active', 'aktif'
+        'year_built', 'tahun_dibuat', 'home_port', 'pelabuhan_asal',
+        'wpp_id', 'wpp_code', 'wpp_name', 'wpp', 'active', 'aktif'
     ]
 
     @staticmethod
@@ -34,6 +35,7 @@ class ShipCsvService:
             'gross_tonnage',
             'year_built',
             'home_port',
+            'wpp_id',
             'active'
         ])
         writer.writerow([
@@ -44,6 +46,7 @@ class ShipCsvService:
             '100.5',
             '2020',
             'Pelabuhan Asal',
+            '',
             'true'
         ])
         return response
@@ -116,6 +119,8 @@ class ShipCsvService:
                     error_count += 1
                     error_details.append(f"Baris {row_num}: Data kapal gagal disimpan.")
         else:
+            from regions.application.region_service import RegionApplicationService
+
             for row_num, row in enumerate(reader, 1):
                 try:
                     reg_num = (row.get('registration_number') or row.get('no_buku_kapal') or '').strip()
@@ -133,17 +138,28 @@ class ShipCsvService:
                     active_val = row.get('active') or row.get('aktif') or 'true'
                     active = str(active_val).strip().lower() in ('true', '1', 't', 'y', 'yes')
 
+                    wpp_id_raw = (row.get('wpp_id') or row.get('wpp') or '').strip()
+                    wpp_code_raw = (row.get('wpp_code') or '').strip()
+                    wpp_name_raw = (row.get('wpp_name') or '').strip()
+                    defaults = {
+                        'name': name,
+                        'length': length,
+                        'width': width,
+                        'gross_tonnage': gt,
+                        'year_built': year_built,
+                        'home_port': home_port,
+                        'active': active,
+                    }
+                    if wpp_id_raw or wpp_code_raw or wpp_name_raw:
+                        defaults['wpp'] = RegionApplicationService.resolve_fishing_area(
+                            wpp_id=wpp_id_raw or None,
+                            wpp_code=wpp_code_raw or None,
+                            wpp_name=wpp_name_raw or None,
+                        )
+
                     _, created = Ship.objects.update_or_create(
                         registration_number=reg_num,
-                        defaults={
-                            'name': name,
-                            'length': length,
-                            'width': width,
-                            'gross_tonnage': gt,
-                            'year_built': year_built,
-                            'home_port': home_port,
-                            'active': active,
-                        }
+                        defaults=defaults,
                     )
                     if created:
                         created_count += 1
