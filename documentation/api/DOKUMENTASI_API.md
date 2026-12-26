@@ -620,7 +620,7 @@ Endpoint untuk mengunggah berkas data massal:
 | **Spesies Ikan** | `POST /api/fish/fish-species/import_species/` | `name,scientific_name,description` | `template_impor_spesies_ikan.csv` |
 | **Sampel Ikan** | `POST /api/fish/fish/import_fish/` | `nama_jenis,nama_ikan,berat_kg,catatan` | `template_impor_sampel_timbangan_ikan.csv` |
 | **Kapal Armada** | `POST /api/ships/ships/import_ships/` *(Admin/Staf)* | `name,registration_number,owner_name,...` | `template_impor_kapal_armada.csv` |
-| **Laporan Tangkapan** | `POST /api/catches/fish-catches-with-details/import_csv/` *(Admin/Staf)* | `ship_registration,catch_date,fish_species_name,...` | `catch_data_import_template.csv` |
+| **Laporan Tangkapan** | `POST /api/catches/fish-catches-with-details/import_csv/` *(Admin/Staf)* | `ship_id,catch_date,...,fish_species_id,...,wpp_id` | `catch_data_import_template.csv` |
 
 #### Format Body Impor (`multipart/form-data`)
 - `csv_file`: Berkas CSV atau Excel (.xlsx) dengan encoding UTF-8.

@@ -486,7 +486,7 @@ Import completed. Success: 2, Errors: 0
 
 **Endpoint**: `POST /api/catches/fish-catches-with-details/import_csv/`
 
-**Deskripsi**: Mengimpor data tangkapan ikan dari konten CSV melalui API dengan fitur auto-creation (khusus `admin`/`superadmin`/`is_staff`/`is_superuser`).
+**Deskripsi**: Mengimpor data tangkapan ikan dari konten CSV melalui API menggunakan referensi ID (`ship_id`, `fish_species_id`, opsional `wpp_id`; juga kompatibel dengan format lama berbasis `ship_registration` & `fish_species_name`) — khusus `admin`/`superadmin`/`is_staff`/`is_superuser`.
 
 **Headers**:
 ```
@@ -498,7 +498,7 @@ Authorization: Bearer <your-token>
 
 ```json
 {
-  "csv_data": "ship_registration,ship_name,owner_name,captain_name,captain_license,quota_amount,catch_date,catch_type,location_latitude,location_longitude,description,fish_species_name,quantity,unit,value,notes,wpp_name\nABC123,Kapal Maju Jaya,Ahmad Surya,Nahkoda Rahman,LSN123456,50000,2024-01-15,pelagic,-6.2088,106.8456,Tangkapan pagi hari,Tuna Sirip Kuning,150.50,kg,750000,Catch bagus,WPP 711",
+  "csv_data": "ship_id,catch_date,catch_type,location_latitude,location_longitude,description,fish_species_id,quantity,unit,value,notes,wpp_id\n1,2026-10-08,pelagic,-5.950000,106.100000,Tangkapan pagi hari,2,150.50,kg,3750000,Mutu baik,6",
   "dry_run": false
 }
 ```
@@ -578,23 +578,23 @@ Authorization: Bearer <your-token>
 **Contoh Template CSV**:
 
 ```csv
-ship_registration,ship_name,owner_name,captain_name,captain_license,quota_amount,catch_date,catch_type,location_latitude,location_longitude,description,fish_species_name,quantity,unit,value,notes,wpp_name
-ABC123,Kapal Maju Jaya,Ahmad Surya,Nahkoda Rahman,LSN123456,50000,2024-01-15,pelagic,-6.2088,106.8456,Tangkapan pagi hari,Tuna Sirip Kuning,150.50,kg,750000,Catch bagus,WPP 711
-ABC123,Kapal Maju Jaya,Ahmad Surya,Nahkoda Rahman,LSN123456,50000,2024-01-15,pelagic,-6.2088,106.8456,Tangkapan pagi hari,Ikan Kakap,75.25,kg,375000,Catch sedang,WPP 711
-DEF456,Kapal Bahari,PT. Samudra Jaya,Kapten Budi,LSN789012,75000,2024-01-16,demersal,-7.7956,110.3695,Tangkapan sore,Ikan Kerapu,45.00,kg,225000,,WPP 712
+ship_id,catch_date,catch_type,location_latitude,location_longitude,description,fish_species_id,quantity,unit,value,notes,wpp_id
+1,2026-10-08,pelagic,-5.950000,106.100000,Tangkapan pagi hari,2,150.50,kg,3750000,Mutu baik,6
+1,2026-10-08,pelagic,-5.950000,106.100000,Tangkapan pagi hari,3,75.25,kg,2250000,Mutu sedang,6
+2,2026-10-12,demersal,-6.120000,106.250000,Tangkapan sore,4,45.00,kg,1575000,,
 ```
 
 **Cara Penggunaan API**:
 
 1. **Download template**: `GET /api/catches/fish-catches-with-details/download_template/`
-2. **Isi data** dalam file CSV tersebut
+2. **Isi data** dalam file CSV tersebut (`wpp_id` opsional; jika dikosongkan otomatis mengikuti `wpp` bawaan kapal)
 3. **Import via JSON**:
    ```bash
    curl -X POST "http://localhost:8000/api/catches/fish-catches-with-details/import_csv/" \
         -H "Content-Type: application/json" \
         -H "Authorization: Bearer YOUR_TOKEN" \
         -d '{
-          "csv_data": "ship_registration,ship_name,...\nABC123,Kapal Maju Jaya,...",
+          "csv_data": "ship_id,catch_date,catch_type,location_latitude,location_longitude,description,fish_species_id,quantity,unit,value,notes,wpp_id\n1,2026-10-08,pelagic,-5.950000,106.100000,Tangkapan pagi,2,150.50,kg,3750000,Mutu baik,6",
           "dry_run": true
         }'
    ```

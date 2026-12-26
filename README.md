@@ -191,9 +191,10 @@ fco-b/
 │   └── verify_superadmin.py    # Verifikasi hak akses superadmin
 │
 ├── data/samples/               # Berkas Sampel Dataset & Template CSV
-│   ├── catch_data_36_months.csv# Data historis 3 tahun untuk training AI
-│   ├── sample_catch_data.csv   # Contoh format data tangkapan
-│   └── template.csv            # Berkas master template import
+│   ├── catch_data_36_months.csv       # Data historis 3 tahun untuk training AI
+│   ├── catch_data_km_maritim_3_months.csv # Contoh 3 bulan tangkapan berbasis ID (ship_id, fish_species_id, wpp_id)
+│   ├── sample_catch_data.csv          # Contoh format data tangkapan (format legacy)
+│   └── template.csv                   # Berkas master template import
 │
 └── documentation/              # Dokumentasi Teknis Terperinci
     ├── CLEAN_ARCHITECTURE.md   # Panduan refactor Clean Architecture
@@ -250,8 +251,8 @@ Menyediakan agregasi KPI dan analitik instan tanpa komputasi berulang di sisi fr
 * `POST /api/catches/fish-catches/` — Buat laporan tangkapan baru (untuk `owner`/`captain` hanya diizinkan pada kapal miliknya/pimpinannya).
 * `GET /api/catches/fish-catches-with-details/` — Ambil data laporan tangkapan lengkap bersama rincian spesies, berat, dan kalkulasi PNBP (ter-scope per pemilik/nahkoda).
 * `POST /api/catches/fish-catches-with-details/` — Kirim satu tangkapan beserta detail multi-spesies sekaligus dalam satu transaksi atomik (tervalidasi kepemilikan/nahkoda kapal).
-* `GET /api/catches/fish-catches/download_template/` — Unduh template CSV impor tangkapan ikan.
-* `POST /api/catches/fish-catches/import_csv/` — Impor data tangkapan massal dari CSV dengan mode dry-run (khusus administrator/staf operasional berwenang).
+* `GET /api/catches/fish-catches-with-details/download_template/` — Unduh template CSV impor tangkapan ikan berbasis ID (`ship_id`, `fish_species_id`, `wpp_id`).
+* `POST /api/catches/fish-catches-with-details/import_csv/` — Impor data tangkapan massal dari CSV (menggunakan `ship_id`, `fish_species_id`, dan `wpp_id` opsional dengan fallback `ship.wpp`, tetap kompatibel dengan format lama; khusus administrator/staf operasional berwenang).
 * `POST /api/catches/pnbp/predict/` — Jalankan pipeline prediksi PNBP masa depan (4 metode ensemble; khusus `admin`/`superadmin`/`regulator`, di-throttle `20/minute`).
 * `GET /api/catches/pnbp/history/` — Ambil data time-series historis penerimaan PNBP dari database.
 * `GET /api/catches/pnbp/latest-predictions/` — Dapatkan hasil ramalan PNBP terbaru yang tersimpan.

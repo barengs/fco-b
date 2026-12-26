@@ -28,28 +28,24 @@ class CatchCsvImportService:
         """Download CSV template for catch data import."""
         template_data = [
             [
-                'ship_registration', 'ship_name', 'owner_name', 'captain_name',
-                'captain_license', 'quota_amount', 'catch_date', 'catch_type',
+                'ship_id', 'catch_date', 'catch_type',
                 'location_latitude', 'location_longitude', 'description',
-                'fish_species_name', 'quantity', 'unit', 'value', 'notes', 'wpp_name',
+                'fish_species_id', 'quantity', 'unit', 'value', 'notes', 'wpp_id',
             ],
             [
-                'ABC123', 'Kapal Maju Jaya', 'Ahmad Surya', 'Nahkoda Rahman',
-                'LSN123456', '50000', '2024-01-15', 'pelagic', '-6.2088',
-                '106.8456', 'Tangkapan pagi hari', 'Tuna Sirip Kuning', '150.50',
-                'kg', '750000', 'Catch bagus', 'WPP 711',
+                '1', '2026-10-08', 'pelagic', '-5.950000',
+                '106.100000', 'Tangkapan pagi hari', '2', '150.50',
+                'kg', '3750000', 'Mutu baik', '6',
             ],
             [
-                'ABC123', 'Kapal Maju Jaya', 'Ahmad Surya', 'Nahkoda Rahman',
-                'LSN123456', '50000', '2024-01-15', 'pelagic', '-6.2088',
-                '106.8456', 'Tangkapan pagi hari', 'Ikan Kakap', '75.25',
-                'kg', '375000', 'Catch sedang', 'WPP 711',
+                '1', '2026-10-08', 'pelagic', '-5.950000',
+                '106.100000', 'Tangkapan pagi hari', '3', '75.25',
+                'kg', '2250000', 'Mutu sedang', '6',
             ],
             [
-                'DEF456', 'Kapal Bahari', 'PT. Samudra Jaya', 'Kapten Budi',
-                'LSN789012', '75000', '2024-01-16', 'demersal', '-7.7956',
-                '110.3695', 'Tangkapan sore', 'Ikan Kerapu', '45.00',
-                'kg', '225000', '', 'WPP 712',
+                '2', '2026-10-12', 'demersal', '-6.120000',
+                '106.250000', 'Tangkapan sore', '4', '45.00',
+                'kg', '1575000', '', '',
             ],
         ]
 
@@ -99,30 +95,22 @@ class CatchCsvImportService:
         results = []
 
         for catch_key, catch_data in catch_groups.items():
+            ship_label = catch_data.get('ship_registration') or f"ID #{catch_data.get('ship_id')}"
             try:
                 with transaction.atomic():
                     ship = cls._get_or_create_ship_api(catch_data, dry_run)
 
-                    if not dry_run:
+                    if not dry_run and catch_data.get('quota_amount'):
                         year = int(catch_data['catch_date'].split('-')[0])
                         cls._get_or_create_quota_api(ship, year, catch_data.get('quota_amount'))
 
-                    try:
-                        validated_data = cls._validate_catch_data_api(catch_data, ship, dry_run)
-                    except Exception as ve:
-                        logger.warning("Data baris CSV tangkapan tidak valid: %s", ve)
-                        results.append({
-                            'status': 'error',
-                            'message': 'Data baris tangkapan tidak valid. Periksa format tanggal, jumlah, dan koordinat.',
-                        })
-                        error_count += 1
-                        continue
+                    validated_data = cls._validate_catch_data_api(catch_data, ship, dry_run)
 
                     if dry_run:
                         results.append({
                             'status': 'would_import',
                             'message': (
-                                f'Pratinjau impor: Kapal {catch_data["ship_registration"]} '
+                                f'Pratinjau impor: Kapal {ship.registration_number} '
                                 f'({catch_data["catch_date"]}) - {len(catch_data["catch_details"])} jenis ikan'
                             ),
                         })
@@ -134,7 +122,7 @@ class CatchCsvImportService:
                             results.append({
                                 'status': 'success',
                                 'message': (
-                                    f'Berhasil diimpor: Kapal {catch_data["ship_registration"]} '
+                                    f'Berhasil diimpor: Kapal {ship.registration_number} '
                                     f'({catch_data["catch_date"]})'
                                 ),
                             })
@@ -145,12 +133,25 @@ class CatchCsvImportService:
                             })
                             error_count += 1
 
+            except CatchCsvValidationError as ve:
+                results.append({
+                    'status': 'error',
+                    'message': str(ve),
+                })
+                error_count += 1
+            except (ValueError, TypeError) as ve:
+                logger.warning("Data baris CSV tangkapan tidak valid: %s", ve)
+                results.append({
+                    'status': 'error',
+                    'message': 'Data baris tangkapan tidak valid. Periksa format tanggal, jumlah, dan koordinat.',
+                })
+                error_count += 1
             except Exception:
                 logger.exception("Gagal mengimpor data tangkapan %s", catch_key)
                 results.append({
                     'status': 'error',
                     'message': (
-                        f'Gagal mengimpor tangkapan kapal {catch_data["ship_registration"]} '
+                        f'Gagal mengimpor tangkapan kapal {ship_label} '
                         f'({catch_data["catch_date"]}).'
                     ),
                 })
@@ -171,23 +172,37 @@ class CatchCsvImportService:
             catch_groups = {}
 
             for _row_num, row in enumerate(csv_reader, start=2):
+                if not any(str(v or '').strip() for v in row.values()):
+                    continue
+
+                ship_id = (row.get('ship_id') or row.get('ship') or '').strip()
+                ship_registration = (row.get('ship_registration') or '').strip()
+                ship_ref = f'id:{ship_id}' if ship_id else ship_registration
+                if not ship_ref:
+                    raise CatchCsvValidationError(
+                        'Setiap baris CSV wajib mengisi ship_id atau ship_registration.'
+                    )
+
                 catch_key = (
-                    row.get('ship_registration', '').strip(),
-                    row.get('catch_date', '').strip(),
-                    row.get('catch_type', '').strip(),
-                    row.get('location_latitude', '').strip(),
-                    row.get('location_longitude', '').strip(),
-                    row.get('description', '').strip() or '',
+                    ship_ref,
+                    (row.get('catch_date') or '').strip(),
+                    (row.get('catch_type') or '').strip(),
+                    (row.get('location_latitude') or '').strip(),
+                    (row.get('location_longitude') or '').strip(),
+                    (row.get('description') or '').strip(),
                 )
 
                 if catch_key not in catch_groups:
                     catch_groups[catch_key] = {
-                        'ship_registration': catch_key[0],
-                        'ship_name': row.get('ship_name', '').strip(),
-                        'owner_name': row.get('owner_name', '').strip(),
-                        'captain_name': row.get('captain_name', '').strip(),
-                        'captain_license': row.get('captain_license', '').strip(),
-                        'quota_amount': row.get('quota_amount', '').strip(),
+                        'ship_id': ship_id or None,
+                        'ship_registration': ship_registration,
+                        'ship_name': (row.get('ship_name') or '').strip(),
+                        'owner_id': (row.get('owner_id') or '').strip() or None,
+                        'owner_name': (row.get('owner_name') or '').strip(),
+                        'captain_id': (row.get('captain_id') or '').strip() or None,
+                        'captain_name': (row.get('captain_name') or '').strip(),
+                        'captain_license': (row.get('captain_license') or '').strip(),
+                        'quota_amount': (row.get('quota_amount') or '').strip(),
                         'catch_date': catch_key[1],
                         'catch_type': catch_key[2],
                         'location_latitude': catch_key[3],
@@ -197,18 +212,21 @@ class CatchCsvImportService:
                     }
 
                 detail = {
-                    'fish_species_name': row.get('fish_species_name', '').strip(),
-                    'quantity': row.get('quantity', '').strip(),
-                    'unit': row.get('unit', 'kg').strip(),
-                    'value': row.get('value', '').strip() or None,
-                    'notes': row.get('notes', '').strip() or None,
+                    'fish_species_id': (row.get('fish_species_id') or row.get('fish_species') or '').strip() or None,
+                    'fish_species_name': (row.get('fish_species_name') or '').strip() or None,
+                    'quantity': (row.get('quantity') or '').strip(),
+                    'unit': (row.get('unit') or 'kg').strip(),
+                    'value': (row.get('value') or '').strip() or None,
+                    'notes': (row.get('notes') or '').strip() or None,
                     'wpp_id': (row.get('wpp_id') or row.get('wpp') or '').strip() or None,
                     'wpp_code': (row.get('wpp_code') or '').strip() or None,
-                    'wpp_name': row.get('wpp_name', '').strip() or None,
+                    'wpp_name': (row.get('wpp_name') or '').strip() or None,
                 }
                 catch_groups[catch_key]['catch_details'].append(detail)
 
             return catch_groups
+        except CatchCsvValidationError:
+            raise
         except Exception as exc:
             logger.exception("Gagal membaca data CSV laporan tangkapan")
             raise CatchCsvValidationError(
@@ -217,7 +235,23 @@ class CatchCsvImportService:
 
     @classmethod
     def _get_or_create_ship_api(cls, catch_data, dry_run=False):
+        from owners.models import Captain, Owner
         from ships.models import Ship
+
+        ship_id_raw = catch_data.get('ship_id')
+        if ship_id_raw:
+            try:
+                ship_pk = int(ship_id_raw)
+            except (TypeError, ValueError) as exc:
+                raise CatchCsvValidationError(
+                    f"ID kapal '{ship_id_raw}' harus berupa angka."
+                ) from exc
+            ship = Ship.objects.filter(pk=ship_pk).first()
+            if ship is None:
+                raise CatchCsvValidationError(
+                    f"Kapal dengan ID '{ship_id_raw}' tidak ditemukan."
+                )
+            return ship
 
         ship_registration = catch_data['ship_registration']
         try:
@@ -225,23 +259,48 @@ class CatchCsvImportService:
         except Ship.DoesNotExist:
             pass
 
-        owner = cls._get_or_create_owner_api(catch_data['owner_name'], dry_run)
-        captain = cls._get_or_create_captain_api(
-            catch_data['captain_name'],
-            catch_data['captain_license'],
-            owner,
-            dry_run,
-        )
+        if catch_data.get('owner_id'):
+            try:
+                owner = Owner.objects.get(pk=int(catch_data['owner_id']))
+            except (TypeError, ValueError, Owner.DoesNotExist) as exc:
+                raise CatchCsvValidationError(
+                    f"Pemilik dengan ID '{catch_data['owner_id']}' tidak ditemukan."
+                ) from exc
+        elif catch_data.get('owner_name'):
+            owner = cls._get_or_create_owner_api(catch_data['owner_name'], dry_run)
+        else:
+            raise CatchCsvValidationError(
+                f"Kapal '{ship_registration}' belum terdaftar. Gunakan ship_id kapal terdaftar atau lengkapi data pemilik/nahkoda."
+            )
+
+        if catch_data.get('captain_id'):
+            try:
+                captain = Captain.objects.get(pk=int(catch_data['captain_id']))
+            except (TypeError, ValueError, Captain.DoesNotExist) as exc:
+                raise CatchCsvValidationError(
+                    f"Nahkoda dengan ID '{catch_data['captain_id']}' tidak ditemukan."
+                ) from exc
+        elif catch_data.get('captain_license') or catch_data.get('captain_name'):
+            captain = cls._get_or_create_captain_api(
+                catch_data['captain_name'],
+                catch_data['captain_license'],
+                owner,
+                dry_run,
+            )
+        else:
+            raise CatchCsvValidationError(
+                f"Kapal '{ship_registration}' belum terdaftar dan data nahkoda tidak lengkap."
+            )
 
         if not dry_run:
             return Ship.objects.create(
-                name=catch_data['ship_name'],
+                name=catch_data['ship_name'] or ship_registration,
                 registration_number=ship_registration,
                 owner=owner,
                 captain=captain,
             )
         return Ship(
-            name=catch_data['ship_name'],
+            name=catch_data['ship_name'] or ship_registration,
             registration_number=ship_registration,
             owner=owner,
             captain=captain,
@@ -303,16 +362,28 @@ class CatchCsvImportService:
 
         validated_details = []
         for detail in catch_data['catch_details']:
-            try:
-                fish_species = FishSpecies.objects.get(name=detail['fish_species_name'])
-            except FishSpecies.DoesNotExist:
-                if not dry_run:
-                    fish_species = FishSpecies.objects.create(
-                        name=detail['fish_species_name'],
-                        description=f"Auto-created from import: {detail['fish_species_name']}",
-                    )
-                else:
-                    fish_species = FishSpecies(name=detail['fish_species_name'])
+            species_id_raw = detail.get('fish_species_id')
+            species_name_raw = detail.get('fish_species_name')
+            if species_id_raw:
+                try:
+                    fish_species = FishSpecies.objects.get(pk=int(species_id_raw))
+                except (TypeError, ValueError, FishSpecies.DoesNotExist) as exc:
+                    raise CatchCsvValidationError(
+                        f"Spesies ikan dengan ID '{species_id_raw}' tidak ditemukan."
+                    ) from exc
+            elif species_name_raw:
+                try:
+                    fish_species = FishSpecies.objects.get(name=species_name_raw)
+                except FishSpecies.DoesNotExist:
+                    if not dry_run:
+                        fish_species = FishSpecies.objects.create(
+                            name=species_name_raw,
+                            description=f"Auto-created from import: {species_name_raw}",
+                        )
+                    else:
+                        fish_species = FishSpecies(name=species_name_raw)
+            else:
+                raise CatchCsvValidationError('Kolom fish_species_id wajib diisi.')
 
             has_wpp_input = bool(
                 detail.get('wpp_id') or detail.get('wpp_code') or detail.get('wpp_name')
@@ -326,6 +397,10 @@ class CatchCsvImportService:
                 if has_wpp_input
                 else getattr(ship, 'wpp', None)
             )
+            if detail.get('wpp_id') and wpp is None:
+                raise CatchCsvValidationError(
+                    f"Wilayah WPP dengan ID '{detail['wpp_id']}' tidak ditemukan."
+                )
 
             validated_details.append({
                 'fish_species': fish_species.id,

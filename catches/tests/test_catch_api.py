@@ -203,11 +203,12 @@ class FishCatchWithDetailsAPITestCase(TestCase):
         self.assertEqual(response['Content-Type'], 'text/csv')
         self.assertIn('attachment; filename="catch_data_import_template.csv"', response['Content-Disposition'])
 
-        # Check CSV content
+        # Check CSV content uses ID-based reference columns
         content = response.content.decode('utf-8')
-        self.assertIn('ship_registration', content)
-        self.assertIn('fish_species_name', content)
-        self.assertIn('Tuna Sirip Kuning', content)
+        self.assertIn('ship_id', content)
+        self.assertIn('fish_species_id', content)
+        self.assertIn('wpp_id', content)
+        self.assertNotIn('fish_species_name', content)
 
     def test_quota_exceeded_rolls_back_catch_and_blockchain(self):
         from decimal import Decimal
@@ -297,14 +298,20 @@ class FishCatchWithDetailsAPITestCase(TestCase):
         self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_import_km_maritim_3_month_csv_enables_cold_start_prediction(self):
+        import csv
+        import io
         from decimal import Decimal
         from pathlib import Path
         from django.contrib.auth import get_user_model
         from catches.models import CatchDetail
+        from fish.models import FishSpecies
         from regions.models import FishingArea
         from ships.models import Quota, Ship
 
-        area = FishingArea.objects.create(nama="Laut Jawa", code="WPP-712")
+        area = FishingArea.objects.create(nama="WPPNRI 712", code="712")
+        sp_tongkol = FishSpecies.objects.create(name="Tongkol Sample")
+        sp_cakalang = FishSpecies.objects.create(name="Cakalang Sample")
+        sp_tenggiri = FishSpecies.objects.create(name="Tenggiri Sample")
         UserModel = get_user_model()
         admin_user = UserModel.objects.create_user(
             username="csv_admin_maritim",
@@ -332,12 +339,44 @@ class FishCatchWithDetailsAPITestCase(TestCase):
             / "samples"
             / "catch_data_km_maritim_3_months.csv"
         )
-        csv_text = csv_path.read_text(encoding="utf-8")
+        raw_text = csv_path.read_text(encoding="utf-8")
+        reader = csv.DictReader(io.StringIO(raw_text))
+        self.assertEqual(
+            reader.fieldnames,
+            [
+                "ship_id",
+                "catch_date",
+                "catch_type",
+                "location_latitude",
+                "location_longitude",
+                "description",
+                "fish_species_id",
+                "quantity",
+                "unit",
+                "value",
+                "notes",
+                "wpp_id",
+            ],
+        )
+
+        species_id_map = {
+            "2": str(sp_tongkol.id),
+            "3": str(sp_cakalang.id),
+            "4": str(sp_tenggiri.id),
+        }
+        buf = io.StringIO()
+        writer = csv.DictWriter(buf, fieldnames=reader.fieldnames)
+        writer.writeheader()
+        for row in reader:
+            row["ship_id"] = str(ship.id)
+            row["fish_species_id"] = species_id_map[row["fish_species_id"]]
+            row["wpp_id"] = str(area.id)
+            writer.writerow(row)
 
         self.client.force_authenticate(user=admin_user)
         imp_res = self.client.post(
             "/api/catches/fish-catches-with-details/import_csv/",
-            {"csv_data": csv_text, "dry_run": False},
+            {"csv_data": buf.getvalue(), "dry_run": False},
             format="json",
         )
         self.assertEqual(imp_res.status_code, status.HTTP_200_OK, imp_res.data)
@@ -365,3 +404,81 @@ class FishCatchWithDetailsAPITestCase(TestCase):
             pred_res.data["evaluation_metrics"]["evaluation_mode"],
             "cold_start_no_holdout",
         )
+
+    def test_catch_csv_id_import_fallback_and_invalid_id_errors(self):
+        from decimal import Decimal
+        from django.contrib.auth import get_user_model
+        from catches.models import CatchDetail
+        from regions.models import FishingArea
+        from ships.models import Ship
+
+        area = FishingArea.objects.create(nama="WPPNRI 711", code="711")
+        ship = Ship.objects.create(
+            name="KM ID Test",
+            registration_number="REG-ID-01",
+            gross_tonnage=Decimal("45.00"),
+            wpp=area,
+            active=True,
+        )
+        UserModel = get_user_model()
+        admin_user = UserModel.objects.create_user(
+            username="csv_admin_id_check",
+            password="Password123!",
+            role="admin",
+            is_staff=True,
+        )
+        self.client.force_authenticate(user=admin_user)
+
+        valid_csv = (
+            "ship_id,catch_date,catch_type,location_latitude,location_longitude,description,fish_species_id,quantity,unit,value,notes,wpp_id\n"
+            f"{ship.id},2026-10-10,pelagic,-5.90,106.10,Fallback WPP,{self.fish_species1.id},100,kg,2500000,Segar,\n"
+        )
+        dry_res = self.client.post(
+            "/api/catches/fish-catches-with-details/import_csv/",
+            {"csv_data": valid_csv, "dry_run": True},
+            format="json",
+        )
+        self.assertEqual(dry_res.status_code, status.HTTP_200_OK, dry_res.data)
+        self.assertEqual(dry_res.data["error_count"], 0, dry_res.data)
+        self.assertEqual(dry_res.data["results"][0]["status"], "would_import")
+
+        imp_res = self.client.post(
+            "/api/catches/fish-catches-with-details/import_csv/",
+            {"csv_data": valid_csv, "dry_run": False},
+            format="json",
+        )
+        self.assertEqual(imp_res.status_code, status.HTTP_200_OK, imp_res.data)
+        self.assertEqual(imp_res.data["success_count"], 1)
+        detail = CatchDetail.objects.filter(fish_catch__ship=ship).get()
+        self.assertEqual(detail.wpp_id, area.id)
+        self.assertEqual(detail.fish_species_id, self.fish_species1.id)
+
+        bad_csv = (
+            "ship_id,catch_date,catch_type,location_latitude,location_longitude,description,fish_species_id,quantity,unit,value,notes,wpp_id\n"
+            "9999,2026-10-10,pelagic,-5.90,106.10,Bad Ship,1,100,kg,2500000,,\n"
+            f"{ship.id},2026-10-11,pelagic,-5.90,106.10,Bad Species,9999,100,kg,2500000,,\n"
+            f"{ship.id},2026-10-12,pelagic,-5.90,106.10,Bad WPP,{self.fish_species1.id},100,kg,2500000,,9999\n"
+        )
+        bad_res = self.client.post(
+            "/api/catches/fish-catches-with-details/import_csv/",
+            {"csv_data": bad_csv, "dry_run": False},
+            format="json",
+        )
+        self.assertEqual(bad_res.status_code, status.HTTP_200_OK, bad_res.data)
+        self.assertEqual(bad_res.data["error_count"], 3)
+        messages = [r["message"] for r in bad_res.data["results"]]
+        self.assertTrue(any("Kapal dengan ID '9999'" in m for m in messages), messages)
+        self.assertTrue(any("Spesies ikan dengan ID '9999'" in m for m in messages), messages)
+        self.assertTrue(any("Wilayah WPP dengan ID '9999'" in m for m in messages), messages)
+
+        legacy_csv = (
+            "ship_registration,catch_date,catch_type,location_latitude,location_longitude,description,fish_species_name,quantity,unit,value,notes,wpp_name\n"
+            "REG-ID-01,2026-10-15,pelagic,-5.91,106.11,Legacy Format,Tuna Sirip Kuning,50,kg,1200000,Legacy,711\n"
+        )
+        leg_res = self.client.post(
+            "/api/catches/fish-catches-with-details/import_csv/",
+            {"csv_data": legacy_csv, "dry_run": False},
+            format="json",
+        )
+        self.assertEqual(leg_res.status_code, status.HTTP_200_OK, leg_res.data)
+        self.assertEqual(leg_res.data["success_count"], 1, leg_res.data)
